@@ -72,13 +72,13 @@ func TestInstallSecondRunSkipsAllFourSteps(t *testing.T) {
 	}
 }
 
-// De echte adapter zonder --address, --token-id en FOSYX_PVE_TOKEN geeft exitcode 1 met een
-// leesbare melding (nooit een vraag om invoer).
+// De echte adapter zonder --address, --token-id en FOSYX_PVE_TOKEN geeft exitcode 2 (verkeerd
+// gebruik) met een leesbare melding (nooit een vraag om invoer).
 func TestInstallRealAdapterWithoutConnectionDetailsIsReadableUsageError(t *testing.T) {
 	path := writeInstallFile(t, "install.json", installJSON)
 	env, _ := installEnv(t)
 	code, _, errs := exec(t, env, "--adapter", "real", "install", "--config", path, "--yes")
-	if code != 1 || !strings.Contains(errs, "FOSYX_PVE_TOKEN") || !strings.Contains(errs, "--adapter fake") || strings.Contains(errs, "goroutine") {
+	if code != 2 || !strings.Contains(errs, "FOSYX_PVE_TOKEN") || !strings.Contains(errs, "--adapter fake") || strings.Contains(errs, "goroutine") {
 		t.Fatalf("code %d, stderr %q", code, errs)
 	}
 }

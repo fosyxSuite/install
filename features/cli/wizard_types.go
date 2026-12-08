@@ -17,6 +17,7 @@ type wizardAnswers struct {
 	Domain        string
 	AdminUser     string
 	AdminPassword string
+	CoreVersion   string // leeg = nieuwste
 }
 
 // wizardIO bundelt de gedeelde invoerlezer en de uitvoer van één wizardsessie.

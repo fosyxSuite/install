@@ -26,9 +26,10 @@ func runLogs(asJSON bool, out output) int {
 }
 
 // readLogItems opent de database en leest de gemaskeerde regels van de laatste installatie.
+// De database is DATA_DIR/app.db als DATA_DIR gezet is (die wint van DB_DSN).
 // Een database die nog niet bestaat wordt niet aangemaakt: dan is er geen logboek.
 func readLogItems(out output) ([]logItem, error) {
-	path, err := state.ResolveDBPath(os.Getenv)
+	path, err := state.ResolveLogDBPath(os.Getenv)
 	if err != nil {
 		return nil, err
 	}

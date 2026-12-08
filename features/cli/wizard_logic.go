@@ -97,7 +97,7 @@ func parseYesNo(input string, def bool) (yes, ok bool) {
 // wizardConfig zet de antwoorden om naar een installConfig. IP leeg + DHCP=true geeft dhcp.
 // Admin.PasswordRef is "env:"+wizardPasswordEnv als AdminPassword gevuld is, anders "" (de installer genereert
 // dan een wachtwoord; kijk in validatePasswordRef of "" is toegestaan en pas anders de verwijzing aan).
-// Het wachtwoord zelf komt NOOIT in de uitkomst.
+// Het wachtwoord zelf komt NOOIT in de uitkomst. Core.Version is de gekozen versie (nil als leeg).
 func wizardConfig(a wizardAnswers) installConfig {
 	ip := strings.TrimSpace(a.IP)
 	return installConfig{
@@ -112,6 +112,7 @@ func wizardConfig(a wizardAnswers) installConfig {
 			Username:    a.AdminUser,
 			PasswordRef: "env:" + wizardPasswordEnv,
 		},
+		Core: coreFor(a.CoreVersion),
 	}
 }
 
@@ -255,7 +256,9 @@ func askWizardChoice(w wizardIO, question string, options []string, def string) 
 
 // gatherWizardAnswers doet stap 1 t/m 3 in vaste volgorde, elk één regel invoer:
 // 1 host (default uit hosts; app host list-repo via openHostRepo, anders "pve1"),
-// dan wizardOptions + wizardDefaults, 2 opslag, 3 bridge, 4 netwerk ("dhcp" of een IP/CIDR),
+// dan wizardOptions + wizardDefaults, 2 opslag, 3 bridge, daarna (alleen bij meer dan één
+// beschikbare Core-versie, zie wizardVersions) de versie met de nieuwste voorgeselecteerd,
+// 4 netwerk ("dhcp" of een IP/CIDR),
 // 5 naam, 6 domein, 7 beheerdersnaam, 8 beheerderswachtwoord (readWizardSecret; leeg = laat genereren;
 // zet bij een waarde os.Setenv(wizardPasswordEnv, ..)). Valideer met validateInstallConfig(wizardConfig(a));
 // bij een probleem de melding tonen en de hele vraag opnieuw (max. 3 keer).
@@ -309,6 +312,11 @@ func gatherWizardAnswers(ctx context.Context, w wizardIO, opts adapters.GlobalOp
 		}
 		if a.Bridge, err = askWizardChoice(w, "Bridge:", bridgeNames, d.Bridge); err != nil {
 			return wizardAnswers{}, err
+		}
+		if versions := wizardVersions(ctx, opts); len(versions) > 1 {
+			if a.CoreVersion, err = askWizardChoice(w, "Versie:", versions, versions[0]); err != nil {
+				return wizardAnswers{}, err
+			}
 		}
 
 		netLine, err := askWizardText(w, "Netwerk: 'dhcp' of IP/CIDR", "dhcp")

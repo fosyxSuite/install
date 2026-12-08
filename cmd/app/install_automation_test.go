@@ -169,11 +169,16 @@ func TestAutomationWithoutConfirmationAndWithoutTerminalIsExit2(t *testing.T) {
 	}
 }
 
-func TestAutomationRealAdapterWithYesNeverAsksAndExits1(t *testing.T) {
+// Rechtgezet: ontbrekende verbindingsgegevens voor --adapter real zijn verkeerd gebruik (exitcode 2, zie install_real_usage_test.go), geen installatiefout (1); met --json staat het ene document op stdout en is stderr leeg.
+func TestAutomationRealAdapterWithYesNeverAsksAndExits2(t *testing.T) {
 	path := writeInstallFile(t, "install.json", installJSON)
 	env, _ := installEnv(t)
 	code, out, errs := execIn(t, env, devNull(t), "--adapter", "real", "--json", "install", "--config", path, "--yes")
-	if code != 1 || out != "" || errs == "" {
+	if code != 2 || errs != "" {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errs)
+	}
+	doc := decodeDoc(t, out)
+	if doc.Status != "usage_error" {
+		t.Errorf("document: %+v", doc)
 	}
 }

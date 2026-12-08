@@ -10,11 +10,17 @@ type installConfig struct {
 	Name    string      `json:"name"`
 	Domain  string      `json:"domain"`
 	Admin   configAdmin `json:"admin"`
+	Core    *configCore `json:"core,omitempty"`
 }
 
 type configAdmin struct {
 	Username    string `json:"username"`
 	PasswordRef string `json:"password_ref"`
+}
+
+// configCore bevat de keuze van de Core-versie; leeg = nieuwste.
+type configCore struct {
+	Version string `json:"version,omitempty"`
 }
 
 // configIssue bevat een vertaalsleutel en eventueel een bekende JSON-veldnaam.

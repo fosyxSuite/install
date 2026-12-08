@@ -33,13 +33,17 @@ const automationHint = "(automation: --yes | --non-interactive)"
 // Tests vervangen hem.
 var isTerminalFile = ttyFile
 
-// installArgs bundelt de vlaggen van `app install`.
+// installArgs bundelt de vlaggen van `app install`. coreVersion is --core-version;
+// bundle is de interne vlag --offline-bundle (gezet door runOfflineInstall); rf zijn de
+// vlaggen voor de echte adapter (--address, --port, --ssh-*).
 type installArgs struct {
 	flags                 *flag.FlagSet
 	path                  *string
 	values                *installConfig
 	yes, restart, nonInt  *bool
 	tokenID, node, certFP *string
+	coreVersion, bundle   *string
+	rf                    realFlags
 }
 
 // stateStore is de geopende lokale database met de installatiestatus.
@@ -58,8 +62,11 @@ type installRun struct {
 	kind     string
 	scenario string
 	real     adapters.RealConfig
+	ro       realOpts // SSH-doel voor de echte adapter (zie install_real_flags.go)
 	st       stateStore
 	prev     state.InstallRun // leeg als er geen eerdere installatie voor deze host is
+	bundle   string           // pad van de offline-bundel ("" = online)
+	art      realArtifacts    // pakketten voor de echte adapter (gezet door prepareReal)
 }
 
 // installReport is de JSON-uitvoer van `app install --json`: het RunResult (steps,
@@ -86,6 +93,9 @@ type installReport struct {
 // het een voltooide installatie, met de bewaarde configuratie. --restart ruimt eerst
 // op wat de vorige poging maakte, na bevestiging (--yes of 'j' in een terminal).
 // --non-interactive geldt als --yes en vraagt nooit iets.
+// --core-version kiest de Core-versie en wint van core.version in het configbestand.
+// --address/--port wijzen de Proxmox-API aan. Bij de nepadapter valt het adres terug op het
+// host-veld uit de configuratie; bij de echte adapter is een expliciet --address verplicht.
 func runInstall(cmd command, args []string, opts adapters.GlobalOptions, stdin io.Reader, secret string, out output) int {
 	a, code, ok := parseInstallArgs(cmd, args, out)
 	if !ok {
@@ -104,6 +114,7 @@ func runInstall(cmd command, args []string, opts adapters.GlobalOptions, stdin i
 	if !ok {
 		return code
 	}
+	cfg = withCoreVersion(cfg, *a.coreVersion)
 	out.redact.Add(configSecrets(cfg, os.Getenv, os.ReadFile)...)
 
 	hasPrev := found && prev.Host == cfg.Host
@@ -125,9 +136,18 @@ func runInstall(cmd command, args []string, opts adapters.GlobalOptions, stdin i
 	if err != nil {
 		return out.adapterError(err)
 	}
+	fallbackHost := cfg.Host
+	if kind != adapters.AdapterFake {
+		fallbackHost = "" // echte adapter: alleen een expliciet --address telt
+	}
+	ro, err := a.rf.resolve(os.Getenv, os.ReadFile, fallbackHost)
+	if err != nil {
+		return out.failure(exitFailure, out.redact.Redact(err.Error()))
+	}
 	run := &installRun{
 		out: out, asJSON: opts.JSON, cfg: cfg, spec: spec, kind: kind, scenario: scenario, st: st, prev: prev,
-		real: adapters.RealConfig{Address: cfg.Host, Node: *a.node, TokenID: *a.tokenID, Secret: secret, CertFingerprint: *a.certFP},
+		bundle: *a.bundle, ro: ro,
+		real: adapters.RealConfig{Address: ro.Address, Node: *a.node, TokenID: *a.tokenID, Secret: secret, CertFingerprint: *a.certFP},
 	}
 	// Ctrl-C (of SIGTERM) stopt netjes tussen twee stappen; de toestand is dan bewaard.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -139,12 +159,15 @@ func parseInstallArgs(cmd command, args []string, out output) (installArgs, int,
 	flags, path, values := configFlags(cmd.name)
 	a := installArgs{
 		flags: flags, path: path, values: values,
-		yes:     flags.Bool("yes", false, ""),
-		restart: flags.Bool("restart", false, ""),
-		nonInt:  flags.Bool("non-interactive", false, ""),
-		tokenID: flags.String("token-id", "", ""),
-		node:    flags.String("node", "pve", ""),
-		certFP:  flags.String("cert-fingerprint", "", ""),
+		yes:         flags.Bool("yes", false, ""),
+		restart:     flags.Bool("restart", false, ""),
+		nonInt:      flags.Bool("non-interactive", false, ""),
+		tokenID:     flags.String("token-id", "", ""),
+		node:        flags.String("node", "pve", ""),
+		certFP:      flags.String("cert-fingerprint", "", ""),
+		coreVersion: flags.String("core-version", "", ""),
+		bundle:      flags.String("offline-bundle", "", ""),
+		rf:          addRealFlags(flags),
 	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -213,8 +236,9 @@ func isTerminal(r io.Reader) bool {
 	return ok && isTerminalFile(f)
 }
 
+// openStateStore opent DATA_DIR/app.db (een gezette DATA_DIR wint van DB_DSN).
 func openStateStore() (stateStore, error) {
-	path, err := state.ResolveDBPath(os.Getenv)
+	path, err := state.ResolveLogDBPath(os.Getenv)
 	if err != nil {
 		return stateStore{}, err
 	}
@@ -234,21 +258,27 @@ func openStateStore() (stateStore, error) {
 // een fout (niet bij een onderbreking) alles terug wat deze run maakte; mislukt dat, dan
 // volgt een aparte waarschuwing.
 // Het logboek (logregels) krijgt per stap een startregel en na afloop de uitkomst.
-// De stap 'database' wordt met withDatabase aangesloten, de stap 'core' met withCore
-// (alleen nephost; de echte adapter geeft een leesbare fout met exitcode 1).
-// De echte adapter zonder verbindingsgegevens geeft exitcode 1 met een leesbare melding.
+// Op de echte adapter loopt eerst prepareReal (controle vooraf: host, versie, bundel; een
+// fout geeft exitcode 1 zonder dat er iets op de host verandert).
+// De stap 'database' wordt met withDatabase aangesloten, de stap 'core' met withCore.
+// De echte adapter zonder verbindingsgegevens geeft exitcode 2 (verkeerd gebruik).
 func (r *installRun) execute(ctx context.Context, mode string) int {
 	sc, err := adapters.LoadScenarioRef(r.scenario)
 	if err != nil {
 		return r.out.adapterError(err)
 	}
 	r.real.FakeStatePath = filepath.Join(r.st.dir, adapters.FakeHostFile)
-	set, err := adapters.NewSet(r.kind, sc, r.real)
+	set, err := adapters.NewSetSSH(r.kind, sc, r.real, r.ro.SSH)
 	if err != nil {
 		if errors.Is(err, adapters.ErrUsage) {
-			return r.out.failure(exitFailure, r.out.redact.Redact(adapters.FriendlyError(err)))
+			return r.realUsageFailure(adapters.FriendlyError(err))
 		}
 		return r.out.adapterError(err)
+	}
+	if r.kind != adapters.AdapterFake {
+		if err := r.prepareReal(ctx, set.Proxmox); err != nil {
+			return r.out.failure(exitFailure, r.out.redact.Redact(err.Error()))
+		}
 	}
 	steps := installer.NewInstallSteps(set.Proxmox, r.spec)
 	steps, err = r.withDatabase(steps, set.Proxmox, sc.Name)

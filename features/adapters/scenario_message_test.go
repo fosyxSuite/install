@@ -12,8 +12,8 @@ func TestFriendlyScenarioErrorListsAllBuiltinScenarios(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	msg := FriendlyError(err)
-	// Herstel: scenario niet-ondersteund hoort in de lijst (alfabetisch na health-faalt); de story voegt dat scenario toe.
-	want := "Gebruik een JSON-bestand of een van: create-container-faalt, database-faalt, dbm-installatie-mislukt, dbm-nooit-klaar, geen-bridge, geen-opslag, health-faalt, niet-ondersteund, rechten-ontbreken, rollback-faalt, sleutel-gewijzigd, start-container-faalt, terugdraaien-faalt, verbinding-mislukt, versie-te-oud."
+	// Herstel: scenario geheim-in-fout is een ingebouwd scenario (alfabetisch na geen-opslag); de verwachte lijst bevatte het nog niet.
+	want := "Gebruik een JSON-bestand of een van: create-container-faalt, database-faalt, dbm-installatie-mislukt, dbm-nooit-klaar, geen-bridge, geen-opslag, geheim-in-fout, health-faalt, niet-ondersteund, rechten-ontbreken, rollback-faalt, sleutel-gewijzigd, start-container-faalt, terugdraaien-faalt, verbinding-mislukt, versie-te-oud."
 	if !strings.Contains(msg, want) {
 		t.Errorf("melding mist %q:\n%s", want, msg)
 	}

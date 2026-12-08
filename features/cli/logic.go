@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"fosyxinstaller/features/adapters"
 )
 
 type command struct {
@@ -12,6 +14,9 @@ type command struct {
 	aliases  []string
 	examples []string
 }
+
+// secretInErrorExample is het voorbeeld voor het scenario dat de redactie laat zien.
+const secretInErrorExample = "app --adapter fake --scenario geheim-in-fout install --config install.json --yes"
 
 func commands() []command {
 	base := []command{
@@ -43,9 +48,19 @@ func commands() []command {
 			},
 		},
 	}
-	base = append(base, installCommands()...)
+	base = append(base, withSecretExample(installCommands())...)
 	base = append(base, planCommands()...)
 	return append(base, secretCommands()...)
+}
+
+// withSecretExample voegt het voorbeeld van scenario geheim-in-fout toe aan 'install'.
+func withSecretExample(cmds []command) []command {
+	for i := range cmds {
+		if cmds[i].name == "install" {
+			cmds[i].examples = append(cmds[i].examples, secretInErrorExample)
+		}
+	}
+	return cmds
 }
 
 // findCommand geeft de langste passende commandonaam en de resterende argumenten.
@@ -93,6 +108,7 @@ func translations(lang string) messages {
 	maps.Copy(msg, secretMessages(lang))
 	maps.Copy(msg, installMessages(lang))
 	maps.Copy(msg, planMessages(lang))
+	msg["hostOptions"] = strings.ReplaceAll(msg["hostOptions"], "{scenarios}", strings.Join(adapters.ScenarioNames(), ", "))
 	return msg
 }
 
@@ -145,7 +161,7 @@ Gebruik voor --admin-password-ref secret:NAAM, file:PAD of env:VARIABELE.`,
 
 Adapter: --adapter of APP_ADAPTER (fake of real, standaard real).
 Scenario (alleen fake): --scenario of APP_SCENARIO; bestand of een van
-versie-te-oud, rechten-ontbreken, verbinding-mislukt.`,
+{scenarios}.`,
 	}
 }
 
@@ -198,7 +214,7 @@ For --admin-password-ref use secret:NAME, file:PATH or env:VARIABLE.`,
 
 Adapter: --adapter or APP_ADAPTER (fake or real, default real).
 Scenario (fake only): --scenario or APP_SCENARIO; a file or one of
-versie-te-oud, rechten-ontbreken, verbinding-mislukt.`,
+{scenarios}.`,
 	}
 }
 

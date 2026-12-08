@@ -56,7 +56,9 @@ func runBundleVerify(cmd command, args []string, opts adapters.GlobalOptions, ou
 
 // runOfflineInstall behandelt `app install --offline --bundle PAD ...`: eerst de bundel controleren
 // (beschadigd: exitcode 1). Met --dry-run zonder --config volgt het offline-overzicht; met --config de
-// gewone dry-run waarbij de internetcontrole wordt overgeslagen; zonder --dry-run de gewone installatie.
+// gewone dry-run waarbij de internetcontrole wordt overgeslagen; zonder --dry-run de gewone installatie,
+// waarbij het bundelpad via de interne vlag --offline-bundle doorgaat (de echte adapter gebruikt dan
+// Core en database uit de bundel, zonder netwerk).
 func runOfflineInstall(cmd command, tail []string, opts adapters.GlobalOptions, stdin io.Reader, secret string, out output) int {
 	oa, rest, err := parseOfflineArgs(tail)
 	if err != nil {
@@ -70,7 +72,7 @@ func runOfflineInstall(cmd command, tail []string, opts adapters.GlobalOptions, 
 		return out.failure(exitFailure, fmt.Sprintf(out.msg["offlineRefused"], oa.Bundle)+"\n"+formatBundleReport(rep, out.msg))
 	}
 	if !dryRunRequested(rest) {
-		return dispatchInstall(cmd, rest, opts, stdin, secret, out)
+		return dispatchInstall(cmd, append(rest[:len(rest):len(rest)], "--offline-bundle", oa.Bundle), opts, stdin, secret, out)
 	}
 	if hasConfigFlag(rest) {
 		return runInstallDryRunMode(cmd, rest, opts, stdin, secret, true, out)

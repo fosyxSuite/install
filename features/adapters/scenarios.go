@@ -7,6 +7,10 @@ import (
 	"strings"
 )
 
+// SecretInErrorScenario is het scenario waarin de databasestap faalt met een foutmelding
+// die een geheim bevat. Zo is aantoonbaar dat de redactie het geheim maskeert.
+const SecretInErrorScenario = "geheim-in-fout"
+
 // rollbackFailsScenario is het scenario waarin de databasestap faalt en daarna ook het
 // verwijderen van de container (stap delete), zodat het terugdraaien zelf mislukt.
 func rollbackFailsScenario() Scenario {
@@ -24,7 +28,9 @@ func rollbackFailsScenario() Scenario {
 // alias van 'terugdraaien-faalt'. 'sleutel-gewijzigd' toont een andere SSH-hostsleutel.
 // 'geen-bridge' heeft geen netwerkbridge; 'geen-opslag' heeft geen opslag.
 // 'database-faalt' laat de databasestap falen en draait daarna alle eerder geslaagde
-// stappen terug (dat lukt). 'dbm-nooit-klaar' en 'dbm-installatie-mislukt' sturen de
+// stappen terug (dat lukt). 'geheim-in-fout' doet hetzelfde, maar de foutmelding bevat
+// 'password=Geheim123!' (bedoeld om de redactie te tonen). 'dbm-nooit-klaar' en
+// 'dbm-installatie-mislukt' sturen de
 // nep-DBM (zie DBMScenarioFor) en draaien na de fout terug. 'health-faalt' laat de
 // gezondheidscontrole van de nep-Core falen (zie CoreScenarioFor) en draait terug.
 // 'create-container-faalt' en 'start-container-faalt' laten het aanmaken respectievelijk
@@ -36,6 +42,7 @@ func BuiltinScenarios() map[string]Scenario {
 		"rechten-ontbreken":        {Name: "rechten-ontbreken", Privileges: []string{"Sys.Audit"}},
 		"verbinding-mislukt":       {Name: "verbinding-mislukt", Fail: map[string]string{StepVersion: "verbinding geweigerd"}},
 		"database-faalt":           {Name: "database-faalt", RollbackOnFailure: true, Fail: map[string]string{StepDatabase: "database kon niet worden ingericht"}},
+		SecretInErrorScenario:      {Name: SecretInErrorScenario, RollbackOnFailure: true, Fail: map[string]string{StepDatabase: "database kon niet worden ingericht met password=Geheim123!"}},
 		"terugdraaien-faalt":       rollbackFailsScenario(),
 		"rollback-faalt":           rollbackFailsScenario(),
 		"sleutel-gewijzigd":        {Name: "sleutel-gewijzigd", HostKey: ChangedFingerprint},

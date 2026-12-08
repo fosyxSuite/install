@@ -32,7 +32,7 @@ func updateMessages(lang string) messages {
 			"updateFailed":          "The update did not start: %s",
 			"updateCause":           "Cause: %s",
 			"updateRollbackWarning": "Warning: rolling back failed: %s",
-			"updateRealUnsupported": "Updating works only on the fake host (--adapter fake); there is no real Core adapter yet.",
+			"updateRealUnsupported": "Updating currently works only on the fake host (--adapter fake).",
 		}
 	}
 	return messages{
@@ -52,6 +52,6 @@ func updateMessages(lang string) messages {
 		"updateFailed":          "De update is niet gestart: %s",
 		"updateCause":           "Oorzaak: %s",
 		"updateRollbackWarning": "Waarschuwing: terugdraaien is mislukt: %s",
-		"updateRealUnsupported": "Bijwerken werkt alleen op de nephost (--adapter fake); er is nog geen echte Core-adapter.",
+		"updateRealUnsupported": "Bijwerken werkt voorlopig alleen op de nephost (--adapter fake).",
 	}
 }

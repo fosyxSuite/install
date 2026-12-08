@@ -17,7 +17,7 @@ func decodeInstallConfig(data []byte) (installConfig, *configIssue) {
 	if issue != nil {
 		return installConfig{}, issue
 	}
-	if issue := checkConfigFields(fields, "", "host", "storage", "bridge", "ip", "dhcp", "name", "domain", "admin"); issue != nil {
+	if issue := checkConfigFields(fields, "", "host", "storage", "bridge", "ip", "dhcp", "name", "domain", "admin", "core"); issue != nil {
 		return installConfig{}, issue
 	}
 
@@ -30,6 +30,18 @@ func decodeInstallConfig(data []byte) (installConfig, *configIssue) {
 			return installConfig{}, issue
 		}
 		if issue := checkConfigFields(admin, "admin.", "username", "password_ref"); issue != nil {
+			return installConfig{}, issue
+		}
+	}
+	if raw, present := fields["core"]; present {
+		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+			return installConfig{}, &configIssue{key: "configValue", field: "core"}
+		}
+		core, issue := readConfigObject(raw)
+		if issue != nil {
+			return installConfig{}, issue
+		}
+		if issue := checkConfigFields(core, "core.", "version"); issue != nil {
 			return installConfig{}, issue
 		}
 	}

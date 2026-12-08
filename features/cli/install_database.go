@@ -22,17 +22,27 @@ func dbmTimeout(getenv func(string) string) time.Duration {
 	return d
 }
 
-// withDatabase sluit de databasestap aan op de nep-DBM van het scenario. Alleen voor
-// de nep-adapter; er is nog geen echte FosyxDBM-adapter, daar blijven de stappen gelijk.
-// Het wachtwoord gaat versleuteld naar de geheimenopslag onder "vm<vmid>".
-// Eerst worden met withContainer de container-stappen op naam aangesloten, zodat
-// install.go niet verandert.
-func (r *installRun) withDatabase(steps []installer.Step, pm adapters.ProxmoxClient, scenarioName string) ([]installer.Step, error) {
+// dbmAdapter kiest de DBM: de nep-DBM van het scenario, of op de echte adapter RealDBM
+// (YugabyteDB in de container via pm; offline met het archief uit de bundel).
+func (r *installRun) dbmAdapter(pm adapters.ProxmoxClient, scenarioName string) (adapters.DBM, error) {
 	if r.kind != adapters.AdapterFake {
-		return steps, nil
+		return adapters.NewRealDBM(pm, r.spec.VMID, r.art.DBM), nil
 	}
-	steps = r.withContainer(steps, pm)
 	dbm, err := adapters.NewFakeDBM(adapters.DBMScenarioFor(scenarioName))
+	if err != nil {
+		return nil, err
+	}
+	return dbm, nil
+}
+
+// withDatabase sluit de databasestap aan. Het wachtwoord gaat versleuteld naar de
+// geheimenopslag onder "vm<vmid>". Op de nephost worden eerst met withContainer de
+// container-stappen op naam aangesloten.
+func (r *installRun) withDatabase(steps []installer.Step, pm adapters.ProxmoxClient, scenarioName string) ([]installer.Step, error) {
+	if r.kind == adapters.AdapterFake {
+		steps = r.withContainer(steps, pm)
+	}
+	dbm, err := r.dbmAdapter(pm, scenarioName)
 	if err != nil {
 		return nil, err
 	}
