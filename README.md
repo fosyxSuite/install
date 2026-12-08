@@ -8,7 +8,7 @@ You start the installer, choose a Proxmox host, and it sets up **Fosyx Core** on
 
 ## Requirements
 
-> **Not working yet:** installing on a real Proxmox host is not finished (the database step is still missing) and there is no Fosyx Core release to download. The current installer can only be tried in simulation mode: `--adapter fake wizard`.
+> **Not working yet:** installing on a real Proxmox host is not finished (the database step is still missing). The current installer can only be tried in simulation mode: `--adapter fake wizard`.
 
 **Proxmox host**
 
