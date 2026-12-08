@@ -1,0 +1,14 @@
+# build output
+/fosyx-installer
+/fosyx-installer.exe
+/dist/
+*.test
+*.out
+
+# local state and secrets
+.env
+*.env
+*.db
+*.log
+*.pem
+*.key
