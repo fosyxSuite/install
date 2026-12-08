@@ -6,6 +6,17 @@ You start the installer, choose a Proxmox host, and it sets up **Fosyx Core** on
 
 > **Status: in development.** Not ready for production use. Only the releases of this repository are meant to be used; the `main` branch holds the source of the latest release.
 
+## Download
+
+| System | Installer |
+|---|---|
+| Windows (64-bit) | [fosyxinstaller-windows-amd64.exe](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-windows-amd64.exe) |
+| Linux (64-bit) | [fosyxinstaller-linux-amd64](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-linux-amd64) |
+| macOS (Apple silicon) | [fosyxinstaller-darwin-arm64](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-darwin-arm64) |
+| macOS (Intel) | [fosyxinstaller-darwin-amd64](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-darwin-amd64) |
+
+Each file has a SHA-256 checksum on the [releases page](https://github.com/fosyxSuite/install/releases). This is a command line program: start it from a terminal.
+
 ## What it does
 
 - Command line tool (Go, one binary) with an interactive wizard and a non-interactive mode
