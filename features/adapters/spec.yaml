@@ -1,0 +1,9 @@
+entities: {}
+errors:
+  ErrUnknownAdapter: {status: 400, msg: "unknown adapter"}
+  ErrScenarioInvalid: {status: 400, msg: "invalid scenario"}
+  ErrUsage: {status: 400, msg: "invalid usage"}
+  ErrVersionTooOld: {status: 422, msg: "proxmox version too old"}
+  ErrStepFailed: {status: 502, msg: "step failed"}
+  ErrHostNotReady: {status: 422, msg: "host not ready"}
+endpoints: []

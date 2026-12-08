@@ -1,0 +1,4 @@
+# Opslag via migrations/hosts.sql (uitbreiding van de bestaande tabel hosts) en database/sql.
+entities: {}
+errors: {}
+endpoints: []

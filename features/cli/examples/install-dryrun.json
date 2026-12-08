@@ -1,0 +1,9 @@
+{
+  "host": "pve.lan",
+  "storage": "local-lvm",
+  "bridge": "vmbr0",
+  "dhcp": true,
+  "name": "fosyx-core",
+  "domain": "example.org",
+  "admin_user": "beheerder"
+}
