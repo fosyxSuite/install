@@ -6,6 +6,26 @@ You start the installer, choose a Proxmox host, and it sets up **Fosyx Core** on
 
 > **Status: in development.** Not ready for production use. Only the releases of this repository are meant to be used; the `main` branch holds the source of the latest release.
 
+## Requirements
+
+> **Not working yet:** installing on a real Proxmox host is not finished (the database step is still missing) and there is no Fosyx Core release to download. The current installer can only be tried in simulation mode: `--adapter fake wizard`.
+
+**Proxmox host**
+
+- Proxmox VE 8.0 or newer
+- Free for the Core container: 2 CPU cores, 4 GB memory and 20 GB disk
+- Storage for containers and a network bridge (for example `vmbr0`)
+- Internet access, to download the container template and packages
+- An administrator account (for example `root@pam`) and its password
+
+**The computer running the installer**
+
+- Windows or Linux (64-bit), or macOS
+- Network access to the Proxmox host (port 8006)
+- Internet access to GitHub, to download Fosyx Core
+
+**To decide before you start:** a name for the container, DHCP or a fixed IP address with gateway, and an administrator password for Fosyx Core (or let the installer generate one).
+
 ## Download
 
 | System | Installer |
