@@ -54,22 +54,16 @@ Windows (PowerShell, in the download folder):
 .\fosyxinstaller-windows-amd64.exe wizard
 ```
 
-Press Enter to accept a suggestion. For a standard Proxmox ISO installation, use storage `local-lvm` (`local-zfs` with ZFS), bridge `vmbr0` and network `dhcp`. To try the wizard without changing anything, add `--adapter fake` before `wizard`.
+The wizard asks for everything it needs; you do not have to prepare a token or pass any options. It asks for:
 
-> **Limitations of v0.1.2**
-> - On Windows the wizard stops with a message that it needs a terminal. Use the Linux version.
-> - The wizard does not ask how to connect to Proxmox. For a real installation, do the following instead.
+- the address of your Proxmox host (port `8006`);
+- your Proxmox account (suggestion `root@pam`) and password, plus the code of your authenticator app if two-factor login is on;
+- the node, storage and network bridge (`local-lvm` and `vmbr0` for a standard Proxmox ISO installation);
+- a few settings for Fosyx Core, such as its name and administrator account.
 
-1. In Proxmox, go to **Datacenter → Permissions → API Tokens → Add**: user `root@pam`, token ID `fosyx`, **Privilege Separation off**. Copy the secret; it is shown only once.
-2. Run the wizard and, when asked, save the configuration as `install.json`. It ends with a message about missing options; that is expected.
-3. Run (replace the address and node name):
+Press Enter to accept a suggestion. Passwords are not shown while you type. The wizard creates a temporary API token with your login and removes it when it is done; your password is not stored. To try the wizard without changing anything, add `--adapter fake` before `wizard`.
 
-```
-read -rsp "Token secret: " FOSYX_PVE_TOKEN; export FOSYX_PVE_TOKEN; echo
-./fosyxinstaller-linux-amd64 install --config install.json --address <proxmox-ip> --token-id 'root@pam!fosyx' --node <node-name>
-```
-
-Remove the token in Proxmox when you are done.
+> **This describes v0.1.3 and newer.** Check the version on the [releases page](https://github.com/fosyxSuite/install/releases). Older versions cannot install on a real host from the wizard alone. Two-factor methods other than authenticator codes are not supported; use an API token in `FOSYX_PVE_TOKEN` with `--token-id` instead.
 
 ## Requirements
 
