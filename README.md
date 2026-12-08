@@ -6,6 +6,71 @@ You start the installer, choose a Proxmox host, and it sets up **Fosyx Core** on
 
 > **Status: in development.** Not ready for production use. Only the releases of this repository are meant to be used; the `main` branch holds the source of the latest release.
 
+## Install
+
+The easiest way: install **Proxmox VE** from its own ISO, then run FosyxInstaller from your computer.
+
+### Step 1: install Proxmox VE
+
+Proxmox VE is a complete operating system, so you do not need to install Linux first.
+
+1. Download the **Proxmox VE ISO** from [proxmox.com/downloads](https://www.proxmox.com/en/downloads).
+2. Write it to a USB stick with [balenaEtcher](https://etcher.balena.io) or [Rufus](https://rufus.ie) (choose "DD image mode").
+3. In the BIOS of the target machine, enable virtualisation (Intel VT-x or AMD-V), then boot from the stick.
+4. Choose **Install Proxmox VE** and follow the steps: target disk, country and time zone, root password and e-mail, network (give it a fixed IP address). **The chosen disk is erased.**
+5. After the reboot, open `https://<ip-address>:8006` and log in as `root`. The certificate warning is normal.
+
+To try it in a virtual machine, enable nested virtualisation for that machine.
+
+### Step 2: download FosyxInstaller
+
+| System | Installer |
+|---|---|
+| Windows (64-bit) | [fosyxinstaller-windows-amd64.exe](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-windows-amd64.exe) |
+| Linux (64-bit) | [fosyxinstaller-linux-amd64](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-linux-amd64) |
+| macOS (Apple silicon) | [fosyxinstaller-darwin-arm64](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-darwin-arm64) |
+| macOS (Intel) | [fosyxinstaller-darwin-amd64](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-darwin-amd64) |
+
+Each file has a SHA-256 checksum on the [releases page](https://github.com/fosyxSuite/install/releases). It is a single command line program: no installation needed.
+
+On Linux or macOS you can also download it from a terminal and make it executable:
+
+```
+wget https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-linux-amd64
+chmod +x fosyxinstaller-linux-amd64
+```
+
+### Step 3: install Fosyx Core
+
+Start the wizard. Linux:
+
+```
+./fosyxinstaller-linux-amd64 wizard
+```
+
+Windows (PowerShell, in the download folder):
+
+```
+.\fosyxinstaller-windows-amd64.exe wizard
+```
+
+Press Enter to accept a suggestion. For a standard Proxmox ISO installation, use storage `local-lvm` (`local-zfs` with ZFS), bridge `vmbr0` and network `dhcp`. To try the wizard without changing anything, add `--adapter fake` before `wizard`.
+
+> **Limitations of v0.1.2**
+> - On Windows the wizard stops with a message that it needs a terminal. Use the Linux version.
+> - The wizard does not ask how to connect to Proxmox. For a real installation, do the following instead.
+
+1. In Proxmox, go to **Datacenter → Permissions → API Tokens → Add**: user `root@pam`, token ID `fosyx`, **Privilege Separation off**. Copy the secret; it is shown only once.
+2. Run the wizard and, when asked, save the configuration as `install.json`. It ends with a message about missing options; that is expected.
+3. Run (replace the address and node name):
+
+```
+read -rsp "Token secret: " FOSYX_PVE_TOKEN; export FOSYX_PVE_TOKEN; echo
+./fosyxinstaller-linux-amd64 install --config install.json --address <proxmox-ip> --token-id 'root@pam!fosyx' --node <node-name>
+```
+
+Remove the token in Proxmox when you are done.
+
 ## Requirements
 
 > **Not yet verified:** installing on a real Proxmox host is new and has not been tested end to end. Use a test host.
@@ -25,41 +90,6 @@ You start the installer, choose a Proxmox host, and it sets up **Fosyx Core** on
 - Internet access to GitHub, to download Fosyx Core
 
 **To decide before you start:** a name for the container, DHCP or a fixed IP address with gateway, and an administrator password for Fosyx Core (or let the installer generate one).
-
-## Download
-
-| System | Installer |
-|---|---|
-| Windows (64-bit) | [fosyxinstaller-windows-amd64.exe](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-windows-amd64.exe) |
-| Linux (64-bit) | [fosyxinstaller-linux-amd64](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-linux-amd64) |
-| macOS (Apple silicon) | [fosyxinstaller-darwin-arm64](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-darwin-arm64) |
-| macOS (Intel) | [fosyxinstaller-darwin-amd64](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-darwin-amd64) |
-
-Each file has a SHA-256 checksum on the [releases page](https://github.com/fosyxSuite/install/releases). This is a command line program: start it from a terminal.
-
-## Install
-
-Check the [requirements](#requirements) first, then start the wizard. It asks for everything it needs.
-
-**Linux**
-
-```
-wget https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-linux-amd64
-chmod +x fosyxinstaller-linux-amd64
-./fosyxinstaller-linux-amd64 wizard
-```
-
-**Windows (PowerShell)**: download the file from the table above, then run in that folder:
-
-```
-.osyxinstaller-windows-amd64.exe wizard
-```
-
-> Known problem in v0.1.2: on Windows the wizard stops with a message that it needs a terminal. Use the Linux version until this is fixed.
-
-**macOS**: use `darwin-arm64` (Apple silicon) or `darwin-amd64` (Intel), make it executable with `chmod +x` and run it with `wizard`.
-
-To try it without changing anything: add `--adapter fake` before `wizard`.
 
 ## Older versions
 
