@@ -8,7 +8,7 @@ You start the installer, choose a Proxmox host, and it sets up **Fosyx Core** on
 
 ## Requirements
 
-> **Not working yet:** installing on a real Proxmox host is not finished (the database step is still missing). The current installer can only be tried in simulation mode: `--adapter fake wizard`.
+> **Not yet verified:** installing on a real Proxmox host is new and has not been tested end to end. Use a test host.
 
 **Proxmox host**
 
@@ -36,6 +36,30 @@ You start the installer, choose a Proxmox host, and it sets up **Fosyx Core** on
 | macOS (Intel) | [fosyxinstaller-darwin-amd64](https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-darwin-amd64) |
 
 Each file has a SHA-256 checksum on the [releases page](https://github.com/fosyxSuite/install/releases). This is a command line program: start it from a terminal.
+
+## Install
+
+Check the [requirements](#requirements) first, then start the wizard. It asks for everything it needs.
+
+**Linux**
+
+```
+wget https://github.com/fosyxSuite/install/releases/latest/download/fosyxinstaller-linux-amd64
+chmod +x fosyxinstaller-linux-amd64
+./fosyxinstaller-linux-amd64 wizard
+```
+
+**Windows (PowerShell)**: download the file from the table above, then run in that folder:
+
+```
+.osyxinstaller-windows-amd64.exe wizard
+```
+
+> Known problem in v0.1.2: on Windows the wizard stops with a message that it needs a terminal. Use the Linux version until this is fixed.
+
+**macOS**: use `darwin-arm64` (Apple silicon) or `darwin-amd64` (Intel), make it executable with `chmod +x` and run it with `wizard`.
+
+To try it without changing anything: add `--adapter fake` before `wizard`.
 
 ## Older versions
 
