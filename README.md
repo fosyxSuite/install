@@ -37,6 +37,36 @@ You start the installer, choose a Proxmox host, and it sets up **Fosyx Core** on
 
 Each file has a SHA-256 checksum on the [releases page](https://github.com/fosyxSuite/install/releases). This is a command line program: start it from a terminal.
 
+## Older versions
+
+Every release stays available on the [releases page](https://github.com/fosyxSuite/install/releases), with its installers and source code. Replace `v0.1.0` below with the version you want.
+
+**Clone one version**
+
+```
+git clone --branch v0.1.0 https://github.com/fosyxSuite/install.git
+cd install
+git switch -c my-version
+```
+
+Git reports a "detached HEAD" after cloning a version; the last command gives you your own branch.
+
+**Fork and start from one version**
+
+1. Click **Fork** at the top of this page.
+2. Clone your fork and create a branch from the version you want (replace `YOUR-NAME`):
+
+```
+git clone https://github.com/YOUR-NAME/install.git
+cd install
+git remote add upstream https://github.com/fosyxSuite/install.git
+git fetch upstream --tags
+git switch -c my-version v0.1.0
+git push -u origin my-version
+```
+
+**Without git:** on the releases page, download **Source code (zip)** of the version.
+
 ## What it does
 
 - Command line tool (Go, one binary) with an interactive wizard and a non-interactive mode
