@@ -9,4 +9,4 @@ Thank you for helping.
 
 Rules for code: Go, tests included, and only dependencies with a permissive licence (MIT, BSD, Apache 2.0, ISC and similar; no GPL, LGPL, AGPL, MPL or source-available licences).
 
-By contributing you agree that your contribution is licensed under the Apache License 2.0.
+By contributing you agree that your contribution is licensed under the EUPL-1.2 and that Fosyx may also offer it under its Enterprise licence (a contributor agreement will be added).

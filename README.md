@@ -135,7 +135,7 @@ go test ./...
 
 ## Editions
 
-The Community Edition is free, has all features and runs on a single host. An Enterprise licence key is optional and only adds clustering (multiple hosts).
+The Community Edition is free, has all features and runs on a single host. Clustering (multiple hosts) is the only Enterprise feature and requires an agreement with Fosyx; the licence key is signed and verified offline.
 
 ## Contributing and security
 
@@ -143,4 +143,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## Licence
 
-[Apache License 2.0](LICENSE)
+The core is released under the [European Union Public Licence 1.2 (EUPL-1.2)](LICENSE), an OSI-approved open-source licence. Clustering (high availability and performance) is a separate Enterprise module under the Fosyx Enterprise licence; production use of it requires an agreement with Fosyx, and each version of it becomes EUPL-1.2 two years after release. See [LICENSING.md](LICENSING.md).
