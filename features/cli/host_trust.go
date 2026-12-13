@@ -13,21 +13,7 @@ import (
 )
 
 // trustIsTerminal bepaalt of stdin een terminal is; tests vervangen hem.
-var trustIsTerminal = isTrustTerminal
-
-// isTrustTerminal: een tekenapparaat dat niet /dev/null is.
-func isTrustTerminal(r io.Reader) bool {
-	f, ok := r.(*os.File)
-	if !ok {
-		return false
-	}
-	info, err := f.Stat()
-	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
-		return false
-	}
-	null, err := os.Stat(os.DevNull)
-	return err != nil || !os.SameFile(info, null)
-}
+var trustIsTerminal = isTerminal
 
 // runTrust voert 'host trust' uit. Volgorde: argumenten, dan (zonder netwerk) de
 // eis van terminal of vlag (exit 2), dan de sleutel ophalen, vergelijken en bewaren.

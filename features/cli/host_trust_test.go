@@ -77,13 +77,13 @@ func TestTrustWithoutFlagAndTerminalNeedsFingerprint(t *testing.T) {
 	}
 }
 
-func TestIsTrustTerminalRejectsDevNullAndPipes(t *testing.T) {
+func TestIsTerminalRejectsDevNullAndReaders(t *testing.T) {
 	null, err := os.Open(os.DevNull)
 	if err != nil {
 		t.Skip(err)
 	}
 	defer null.Close()
-	if isTrustTerminal(null) || isTrustTerminal(strings.NewReader("")) {
+	if isTerminal(null) || isTerminal(strings.NewReader("")) {
 		t.Error("/dev/null en een lezer zijn geen terminal")
 	}
 }

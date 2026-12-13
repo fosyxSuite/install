@@ -194,14 +194,11 @@ func readWizardSecret(w wizardIO) (string, error) {
 	if !ok || !isTerminalFile(f) {
 		return readWizardLine(w)
 	}
-	state, err := sttyRun(f, "-g")
+	restore, err := echoOff(f)
 	if err != nil {
 		return "", errors.New("geheim lezen: echo kan niet worden uitgezet")
 	}
-	if _, err := sttyRun(f, "-echo"); err != nil {
-		return "", errors.New("geheim lezen: echo kan niet worden uitgezet")
-	}
-	defer func() { _, _ = sttyRun(f, state) }()
+	defer restore()
 	return readWizardLine(w)
 }
 
@@ -215,6 +212,7 @@ func sttyRun(f *os.File, args ...string) (string, error) {
 
 // askWizardChoice toont vraag (met opties genummerd en de standaard tussen haken), leest een antwoord en
 // herhaalt bij ongeldige invoer tot 3 keer; daarna een fout. Gebruikt pickOption.
+// Bij ongeldige invoer met opties noemt de melding de beschikbare opties.
 func askWizardChoice(w wizardIO, question string, options []string, def string) (string, error) {
 	const maxAttempts = 3
 
@@ -245,7 +243,11 @@ func askWizardChoice(w wizardIO, question string, options []string, def string) 
 		}
 
 		if attempt < maxAttempts {
-			if code := w.out.text("Ongeldige keuze. Kies een nummer of een naam uit de lijst.\n"); code != exitOK {
+			msg := "Ongeldige keuze. Kies een nummer of een naam uit de lijst."
+			if len(options) > 0 {
+				msg = fmt.Sprintf("'%s' bestaat niet. Beschikbaar: %s.", strings.TrimSpace(line), strings.Join(options, ", "))
+			}
+			if code := w.out.text(msg + "\n"); code != exitOK {
 				return "", errors.New("keuzevraag kan niet worden getoond")
 			}
 		}
@@ -254,41 +256,83 @@ func askWizardChoice(w wizardIO, question string, options []string, def string) 
 	return "", errors.New("geen geldige keuze na 3 pogingen")
 }
 
-// gatherWizardAnswers doet stap 1 t/m 3 in vaste volgorde, elk één regel invoer:
-// 1 host (default uit hosts; app host list-repo via openHostRepo, anders "pve1"),
-// dan wizardOptions + wizardDefaults, 2 opslag, 3 bridge, daarna (alleen bij meer dan één
-// beschikbare Core-versie, zie wizardVersions) de versie met de nieuwste voorgeselecteerd,
-// 4 netwerk ("dhcp" of een IP/CIDR),
-// 5 naam, 6 domein, 7 beheerdersnaam, 8 beheerderswachtwoord (readWizardSecret; leeg = laat genereren;
-// zet bij een waarde os.Setenv(wizardPasswordEnv, ..)). Valideer met validateInstallConfig(wizardConfig(a));
-// bij een probleem de melding tonen en de hele vraag opnieuw (max. 3 keer).
+// wizardIsReal is waar als de gekozen adapter niet de nepadapter is (opts of omgeving; standaard echt).
+func wizardIsReal(opts adapters.GlobalOptions) bool {
+	kind, err := adapters.ParseAdapterKind(firstNonEmpty(opts.Adapter, os.Getenv(adapters.EnvAdapter)))
+	return err == nil && kind != adapters.AdapterFake
+}
+
+// realWizardOptions haalt opslag en bridges op via de verbinding van de wizard (node al gekozen).
+func realWizardOptions(ctx context.Context, c wizardConn) ([]adapters.Storage, []adapters.Bridge, error) {
+	storages, err := c.pm.Storages(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	bridges, err := c.pm.Bridges(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return storages, bridges, nil
+}
+
+// gatherWizardAnswers doet de vragen in vaste volgorde, elk één regel invoer:
+// (alleen echte adapter: eerst askWizardConnection: adres, poort, token-id, geheim, node-keuze),
+// 1 host (nepadapter: default uit hosts; echte adapter: de gekozen node, geen vraag),
+// dan opslag/bridge (nep: wizardOptions + wizardDefaults; echt: realWizardOptions + proposeStorage/proposeBridge;
+// geen geschikte opslag: errWizardNoStorage), 2 opslag, 3 bridge, daarna (alleen bij meer dan één
+// beschikbare Core-versie, zie wizardVersions) de versie, 4 netwerk, 5 naam, 6 domein, 7 gebruikersnaam
+// van de eerste beheerder in Fosyx Core, 8 wachtwoord van die beheerder (leeg = laat genereren).
 func gatherWizardAnswers(ctx context.Context, w wizardIO, opts adapters.GlobalOptions) (wizardAnswers, error) {
 	const maxAttempts = 3
 
+	real := wizardIsReal(opts)
 	var hostNames []string
-	if dbPath, err := state.ResolveDBPath(os.Getenv); err == nil {
-		if repo, closeDB, err := openHostRepo(dbPath); err == nil {
-			if items, err := repo.List(ctx); err == nil {
-				for _, h := range items {
-					hostNames = append(hostNames, h.Name)
+	if !real {
+		if dbPath, err := state.ResolveDBPath(os.Getenv); err == nil {
+			if repo, closeDB, err := openHostRepo(dbPath); err == nil {
+				if items, err := repo.List(ctx); err == nil {
+					for _, h := range items {
+						hostNames = append(hostNames, h.Name)
+					}
 				}
+				closeDB()
 			}
-			closeDB()
 		}
 	}
 	hostDef := wizardDefaults(nil, nil, hostNames).Host
 
 	ask := func() (wizardAnswers, error) {
-		host, err := askWizardChoice(w, "Host:", hostNames, hostDef)
-		if err != nil {
-			return wizardAnswers{}, err
+		var conn *wizardConn
+		var host string
+		var storages []adapters.Storage
+		var bridges []adapters.Bridge
+		var err error
+		var d wizardAnswers
+		if real {
+			c, err := askWizardConnection(ctx, w)
+			if err != nil {
+				return wizardAnswers{}, err
+			}
+			conn, host = &c, c.Node
+			if storages, bridges, err = realWizardOptions(ctx, c); err != nil {
+				return wizardAnswers{}, errors.New(wizardConnMessage(err, c))
+			}
+			d = wizardDefaults(nil, nil, nil)
+			var ok bool
+			if d.Storage, ok = proposeStorage(storages); !ok {
+				return wizardAnswers{}, errWizardNoStorage
+			}
+			d.Bridge = proposeBridge(bridges)
+		} else {
+			if host, err = askWizardChoice(w, "Host:", hostNames, hostDef); err != nil {
+				return wizardAnswers{}, err
+			}
+			storages, bridges, err = wizardOptions(ctx, opts, host)
+			if err != nil {
+				storages, bridges = nil, nil
+			}
+			d = wizardDefaults(storages, bridges, hostNames)
 		}
-
-		storages, bridges, err := wizardOptions(ctx, opts, host)
-		if err != nil {
-			storages, bridges = nil, nil
-		}
-		d := wizardDefaults(storages, bridges, hostNames)
 
 		storageNames := make([]string, 0, len(storages))
 		for _, s := range storages {
@@ -305,12 +349,17 @@ func gatherWizardAnswers(ctx context.Context, w wizardIO, opts adapters.GlobalOp
 			Name:      d.Name,
 			Domain:    d.Domain,
 			AdminUser: d.AdminUser,
+			Conn:      conn,
 		}
+		if a.Name == "" {
+			a.Name, a.Domain, a.AdminUser = wizardDefaultName, wizardDefaultDomain, wizardDefaultAdmin
+		}
+		d.Name, d.Domain, d.AdminUser = a.Name, a.Domain, a.AdminUser
 
-		if a.Storage, err = askWizardChoice(w, "Opslag:", storageNames, d.Storage); err != nil {
+		if a.Storage, err = askWizardChoice(w, "Opslag (voor de container):", storageNames, d.Storage); err != nil {
 			return wizardAnswers{}, err
 		}
-		if a.Bridge, err = askWizardChoice(w, "Bridge:", bridgeNames, d.Bridge); err != nil {
+		if a.Bridge, err = askWizardChoice(w, "Netwerkbridge:", bridgeNames, d.Bridge); err != nil {
 			return wizardAnswers{}, err
 		}
 		if versions := wizardVersions(ctx, opts); len(versions) > 1 {
@@ -336,11 +385,11 @@ func gatherWizardAnswers(ctx context.Context, w wizardIO, opts adapters.GlobalOp
 		if a.Domain, err = askWizardText(w, "Domein", d.Domain); err != nil {
 			return wizardAnswers{}, err
 		}
-		if a.AdminUser, err = askWizardText(w, "Beheerdersnaam", d.AdminUser); err != nil {
+		if a.AdminUser, err = askWizardText(w, "Gebruikersnaam van de eerste beheerder in Fosyx Core (niet je Proxmox-gebruiker)", d.AdminUser); err != nil {
 			return wizardAnswers{}, err
 		}
 
-		if err := wizardPrompt(w, "Beheerderswachtwoord (leeg = laat genereren): "); err != nil {
+		if err := wizardPrompt(w, "Wachtwoord van die beheerder in Fosyx Core (leeg = laat genereren): "); err != nil {
 			return wizardAnswers{}, err
 		}
 		secret, err := readWizardSecret(w)
@@ -415,17 +464,23 @@ func askWizardText(w wizardIO, question, def string) (string, error) {
 // 1 vraag "configuratie opslaan?" -> pad (leeg = niet opslaan; bestand 0600 via wizardConfigJSON, melding met pad),
 // 2 schrijf de config naar een tijdelijk bestand (os.MkdirTemp, daarna opruimen) en toon het overzicht door
 //
-//	runInstallDryRun aan te roepen (dryRunRequested-vorm: args --dry-run --config <tmp>),
+//	runInstallDryRun aan te roepen (args --dry-run --config <tmp> + wizardRealArgs bij de echte adapter),
 //
 // 3 vraag "doorgaan? [j/N]" (parseYesNo, standaard nee): bij nee: melding "Er is niets veranderd." en return exitOK,
-// 4 bij ja: dispatchInstall met args --config <tmp> --yes (zonder --json), exitcode doorgeven. De inlog-URL
-//
-//	staat dan in de uitvoer van de installatie.
+// 4 bij ja: dispatchInstall met args --config <tmp> --yes (+ wizardRealArgs), exitcode doorgeven.
+// Bij de echte adapter is het tokengeheim a.Conn.Secret (anders de secret-parameter); het gaat alleen als
+// secret-parameter mee, nooit in bestand of uitvoer.
 func finishWizard(cmd command, w wizardIO, a wizardAnswers, opts adapters.GlobalOptions, secret string) int {
 	cfg := wizardConfig(a)
 	data, err := wizardConfigJSON(cfg)
 	if err != nil {
 		return w.out.failure(exitFailure, "configuratie kan niet worden samengesteld")
+	}
+	var extra []string
+	if a.Conn != nil {
+		secret = a.Conn.Secret
+		extra = wizardRealArgs(*a.Conn)
+		w.out.redact.Add(secret)
 	}
 
 	// Het wachtwoord zit nooit in cfg; het bestand krijgt altijd de rechten 0600.
@@ -469,7 +524,8 @@ func finishWizard(cmd command, w wizardIO, a wizardAnswers, opts adapters.Global
 		return w.out.failure(exitFailure, "tijdelijk configuratiebestand kan niet worden geschreven")
 	}
 
-	if code := runInstallDryRun(cmd, []string{"--dry-run", "--config", tmp}, opts, w.raw, secret, w.out); code != exitOK {
+	dry := append([]string{"--dry-run", "--config", tmp}, extra...)
+	if code := runInstallDryRun(cmd, dry, opts, w.raw, secret, w.out); code != exitOK {
 		return code
 	}
 
@@ -485,7 +541,7 @@ func finishWizard(cmd command, w wizardIO, a wizardAnswers, opts adapters.Global
 		return w.out.text(w.out.msg["wizardNothing"] + "\n")
 	}
 
-	return dispatchInstall(cmd, []string{"--config", tmp, "--yes"}, opts, w.raw, secret, w.out)
+	return dispatchInstall(cmd, append([]string{"--config", tmp, "--yes"}, extra...), opts, w.raw, secret, w.out)
 }
 
 var _ = io.EOF
