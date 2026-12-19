@@ -13,20 +13,26 @@ import (
 // nephost te "verwijderen". Formaat: {"100":"running"} voor VMID-containers en
 // onder de sleutel "containers" de containers op naam:
 // {"containers":{"core":{"spec":{...},"status":"running"}}}.
+// Verder mogen de sleutels "node", "storages", "bridges" en "templates" de hostfeiten
+// zetten (zie HostFacts); die blijven bij het bewaren behouden.
 const FakeHostFile = "fake-host.json"
+
+// hostExtraKeys zijn de sleutels van fake-host.json die geen container zijn.
+var hostExtraKeys = map[string]bool{"node": true, "storages": true, "bridges": true, "templates": true}
 
 // PersistentFake is een FakeProxmox die zijn containers na elke wijziging in een
 // JSON-bestand bewaart en bij het maken weer inleest. Zo blijft de nephost bestaan
 // tussen aparte `app`-aanroepen, zoals een echte host.
 type PersistentFake struct {
 	*FakeProxmox
-	path string
+	path  string
+	extra map[string]json.RawMessage // hostfeiten uit het bestand (hostExtraKeys)
 }
 
 // NewPersistentFake maakt een nephost met de containers uit het bestand (als dat
 // bestaat en leesbaar is; een kapot bestand telt als leeg).
 func NewPersistentFake(sc Scenario, path string) *PersistentFake {
-	p := &PersistentFake{FakeProxmox: NewFakeProxmox(sc), path: path}
+	p := &PersistentFake{FakeProxmox: NewFakeProxmox(sc), path: path, extra: map[string]json.RawMessage{}}
 	p.load()
 	return p
 }
@@ -43,6 +49,10 @@ func (p *PersistentFake) load() {
 	for key, val := range raw {
 		if key == "containers" {
 			p.loadNamed(val)
+			continue
+		}
+		if hostExtraKeys[key] {
+			p.extra[key] = val
 			continue
 		}
 		var state string
@@ -69,14 +79,17 @@ func (p *PersistentFake) loadNamed(val json.RawMessage) {
 	}
 }
 
-// save schrijft de containers weg (eerst naar een tijdelijk bestand, dan hernoemen).
+// save schrijft de containers en de hostfeiten weg (eerst naar een tijdelijk bestand, dan hernoemen).
 func (p *PersistentFake) save() error {
 	p.mu.Lock()
-	raw := make(map[string]any, len(p.lxc)+1)
+	raw := make(map[string]any, len(p.lxc)+1+len(p.extra))
 	for id, state := range p.lxc {
 		raw[strconv.Itoa(id)] = state
 	}
 	p.mu.Unlock()
+	for key, val := range p.extra {
+		raw[key] = val
+	}
 	s := p.containerStore()
 	s.mu.Lock()
 	named := make(map[string]ContainerInfo, len(s.items))

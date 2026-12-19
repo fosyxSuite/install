@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"fosyxinstaller/features/adapters"
 	"fosyxinstaller/features/installer"
@@ -19,6 +20,7 @@ import (
 // versleuteld bewaard in <datamap>/admin-password.enc (resolveCorePassword). Een
 // gegenereerd wachtwoord wordt na een geslaagde stap in r.out.adminNote gezet; het
 // tonen gebeurt in dispatchInstall, met de tekst van formatAdminPasswordNote.
+// In de automatische flow (r.auto) volgt daarna de stap 'health' (max. 120 s wachten).
 func (r *installRun) withCore(steps []installer.Step, scenarioName string) ([]installer.Step, error) {
 	service, err := secrets.NewService()
 	if err != nil {
@@ -45,7 +47,11 @@ func (r *installRun) withCore(steps []installer.Step, scenarioName string) ([]in
 		}
 	}
 	step := installer.NewCoreStep(core, r.spec.Hostname, user, password, generated, onPassword)
-	return append(steps, step), nil
+	steps = append(steps, step)
+	if r.auto {
+		steps = append(steps, installer.NewHealthStep(core, installer.HealthTimeout, time.Sleep))
+	}
+	return steps, nil
 }
 
 // coreAdapter kiest de Core-adapter: op de nephost adapters.NewFakeCore(CoreScenarioFor(scenarioName));

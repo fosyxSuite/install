@@ -67,6 +67,13 @@ type installRun struct {
 	prev     state.InstallRun // leeg als er geen eerdere installatie voor deze host is
 	bundle   string           // pad van de offline-bundel ("" = online)
 	art      realArtifacts    // pakketten voor de echte adapter (gezet door prepareReal)
+
+	// Automatische flow (zie install_auto.go).
+	auto        bool                  // de installer kiest zelf (nepadapter, config mist storage/bridge/name)
+	saveCfg     installConfig         // de configuratie zoals gegeven; die wordt bewaard
+	choice      *installer.AutoChoice // de gemaakte keuzes (nil buiten de automatische flow)
+	tmplPresent bool                  // het template staat al op de gekozen opslag
+	fresh       bool                  // verse run (of opnieuw beginnen): toon de keuzeregel
 }
 
 // installReport is de JSON-uitvoer van `app install --json`: het RunResult (steps,
@@ -74,9 +81,13 @@ type installRun struct {
 // "stappen" (kopie van steps, elke stap met status), "url" (alleen bij succes) en bij een
 // fout "fout" (code, stap, oorzaak, volgende_stap) en, als het terugdraaien mislukte, het
 // aparte veld "terugdraai_waarschuwing" (kop en acties). Daarnaast blijven de leesbare
-// teksten error en rollback_warning staan. Alles is al gemaskeerd.
+// teksten error en rollback_warning staan. Alles is al gemaskeerd. In de automatische
+// flow komen de gekozen waarden erbij: node, storage, bridge, vmid, name, template, ipv4,
+// ipv6 en "container-id" (gelijk aan vmid).
 type installReport struct {
 	installer.RunResult
+	*installer.AutoChoice
+	ContainerID            int                    `json:"container-id,omitempty"`
 	Status                 string                 `json:"status"`
 	Stappen                []installer.StepResult `json:"stappen"`
 	URL                    string                 `json:"url,omitempty"`
@@ -96,6 +107,8 @@ type installReport struct {
 // --core-version kiest de Core-versie en wint van core.version in het configbestand.
 // --address/--port wijzen de Proxmox-API aan. Bij de nepadapter valt het adres terug op het
 // host-veld uit de configuratie; bij de echte adapter is een expliciet --address verplicht.
+// Bij de nepadapter zijn storage, bridge en name in de configuratie optioneel: de
+// installer kiest ze dan zelf uit de nephost (zie install_auto.go).
 func runInstall(cmd command, args []string, opts adapters.GlobalOptions, stdin io.Reader, secret string, out output) int {
 	a, code, ok := parseInstallArgs(cmd, args, out)
 	if !ok {
@@ -110,7 +123,16 @@ func runInstall(cmd command, args []string, opts adapters.GlobalOptions, stdin i
 	if err != nil {
 		return out.failure(exitFailure, out.msg["installState"]+" "+err.Error())
 	}
-	cfg, code, ok := installConfigFor(cmd, a, prev, found, stdin, out)
+	adapter := firstNonEmpty(firstNonEmpty(opts.Adapter, os.Getenv(adapters.EnvAdapter)), prev.Adapter)
+	scenario := firstNonEmpty(opts.Scenario, os.Getenv(adapters.EnvScenario))
+	if adapter == "" && scenario != "" {
+		adapter = adapters.AdapterFake // een scenario bestaat alleen voor de nep-adapter
+	}
+	kind, err := adapters.ParseAdapterKind(adapter)
+	if err != nil {
+		return out.adapterError(err)
+	}
+	cfg, code, ok := installConfigFor(cmd, a, prev, found, stdin, out, kind == adapters.AdapterFake)
 	if !ok {
 		return code
 	}
@@ -127,15 +149,6 @@ func runInstall(cmd command, args []string, opts adapters.GlobalOptions, stdin i
 		return code
 	}
 
-	adapter := firstNonEmpty(firstNonEmpty(opts.Adapter, os.Getenv(adapters.EnvAdapter)), prev.Adapter)
-	scenario := firstNonEmpty(opts.Scenario, os.Getenv(adapters.EnvScenario))
-	if adapter == "" && scenario != "" {
-		adapter = adapters.AdapterFake // een scenario bestaat alleen voor de nep-adapter
-	}
-	kind, err := adapters.ParseAdapterKind(adapter)
-	if err != nil {
-		return out.adapterError(err)
-	}
 	fallbackHost := cfg.Host
 	if kind != adapters.AdapterFake {
 		fallbackHost = "" // echte adapter: alleen een expliciet --address telt
@@ -148,6 +161,7 @@ func runInstall(cmd command, args []string, opts adapters.GlobalOptions, stdin i
 		out: out, asJSON: opts.JSON, cfg: cfg, spec: spec, kind: kind, scenario: scenario, st: st, prev: prev,
 		bundle: *a.bundle, ro: ro,
 		real: adapters.RealConfig{Address: ro.Address, Node: *a.node, TokenID: *a.tokenID, Secret: secret, CertFingerprint: *a.certFP},
+		auto: autoWanted(kind, cfg), saveCfg: cfg, fresh: mode == modeFresh || mode == modeRestart,
 	}
 	// Ctrl-C (of SIGTERM) stopt netjes tussen twee stappen; de toestand is dan bewaard.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -183,9 +197,10 @@ func parseInstallArgs(cmd command, args []string, out output) (installArgs, int,
 
 // installConfigFor geeft de configuratie uit --config, of anders die van de vorige run.
 // Zonder beide: de melding installNeedsConfig plus automationHint met exitcode 2 (geen helptekst).
-func installConfigFor(cmd command, a installArgs, prev state.InstallRun, found bool, stdin io.Reader, out output) (installConfig, int, bool) {
+// auto: storage, bridge en name zijn dan optioneel (zie loadInstallConfig).
+func installConfigFor(cmd command, a installArgs, prev state.InstallRun, found bool, stdin io.Reader, out output, auto bool) (installConfig, int, bool) {
 	if *a.path != "" {
-		return loadInstallConfig(cmd, a.flags, *a.path, a.values, stdin, out)
+		return loadInstallConfig(cmd, a.flags, *a.path, a.values, stdin, out, auto)
 	}
 	var cfg installConfig
 	if !found || json.Unmarshal([]byte(prev.Config), &cfg) != nil {
@@ -254,6 +269,9 @@ func openStateStore() (stateStore, error) {
 }
 
 // execute bouwt de adapters en stappen, ruimt bij --restart eerst op, en hervat.
+// In de automatische flow (r.auto) kiest hij eerst node, opslag, bridge, ID, naam en
+// template uit de nephost (autoPrepare); lukt dat niet, dan exitcode 1 zonder dat er
+// iets is aangemaakt. Een fout in een stap draait dan altijd terug wat deze run maakte.
 // Staat in het scenario RollbackOnFailure, of mislukt de stap 'core', dan draait het na
 // een fout (niet bij een onderbreking) alles terug wat deze run maakte; mislukt dat, dan
 // volgt een aparte waarschuwing.
@@ -280,6 +298,12 @@ func (r *installRun) execute(ctx context.Context, mode string) int {
 			return r.out.failure(exitFailure, r.out.redact.Redact(err.Error()))
 		}
 	}
+	if r.auto {
+		if err := r.autoPrepare(ctx, set.Proxmox); err != nil {
+			return r.out.failure(exitFailure, r.out.redact.Redact(err.Error()))
+		}
+		setAutoMessages(r.out.msg, *r.choice, r.tmplPresent, r.fresh)
+	}
 	steps := installer.NewInstallSteps(set.Proxmox, r.spec)
 	steps, err = r.withDatabase(steps, set.Proxmox, sc.Name)
 	if err != nil {
@@ -289,6 +313,7 @@ func (r *installRun) execute(ctx context.Context, mode string) int {
 	if err != nil {
 		return r.out.failure(exitFailure, r.out.redact.Redact(err.Error()))
 	}
+	steps = r.withAutoSteps(steps, set.Proxmox)
 	priors := priorsFromRows(r.prev.Steps)
 	if mode == modeRestart {
 		if code, ok := r.undoPrevious(ctx, steps, priors); !ok {
@@ -304,7 +329,7 @@ func (r *installRun) execute(ctx context.Context, mode string) int {
 		OnStart: installer.LogStarts(sink, saveRunning),
 		Now:     time.Now,
 	})
-	rollback := sc.RollbackOnFailure || res.FailedStep == installer.StepCore
+	rollback := sc.RollbackOnFailure || res.FailedStep == installer.StepCore || r.auto
 	if rollback && res.Err != nil && !res.Interrupted {
 		res, priors = rollBackFailedRun(ctx, steps, res, priors)
 	}
@@ -312,7 +337,7 @@ func (r *installRun) execute(ctx context.Context, mode string) int {
 		return r.out.failure(exitFailure, r.out.msg["installState"]+" "+err.Error())
 	}
 	installer.LogResult(sink, redactRunResult(res, r.out.redact.Redact))
-	return reportInstall(res, r.spec, coreURL(r.cfg), r.asJSON, r.out)
+	return reportInstall(res, r.spec, coreURL(r.cfg), r.asJSON, r.out, r.choice)
 }
 
 // rollBackFailedRun draait na een mislukte run alles terug wat de priors als gemaakt
@@ -332,14 +357,20 @@ func (r *installRun) undoPrevious(ctx context.Context, steps []installer.Step, p
 	return r.out.failure(exitFailure, r.out.msg["restartFailed"]+"\n\n"+warning), false
 }
 
-// save bewaart de toestand, ook als ctx al geannuleerd is.
+// save bewaart de toestand, ook als ctx al geannuleerd is. In de automatische flow
+// bewaart hij de configuratie zoals gegeven (r.saveCfg), zodat een volgende run
+// opnieuw dezelfde automatische keuzes maakt.
 func (r *installRun) save(ctx context.Context, priors []installer.Prior, runState string, res *installer.RunResult) error {
-	cfgJSON, err := json.Marshal(r.cfg)
+	cfg := r.cfg
+	if r.auto {
+		cfg = r.saveCfg
+	}
+	cfgJSON, err := json.Marshal(cfg)
 	if err != nil {
 		return err
 	}
 	id, err := r.st.repo.Save(context.WithoutCancel(ctx), state.InstallRun{
-		ID: r.prev.ID, Host: r.cfg.Host, VMID: r.spec.VMID, Adapter: r.kind,
+		ID: r.prev.ID, Host: cfg.Host, VMID: r.spec.VMID, Adapter: r.kind,
 		Config: string(cfgJSON), State: runState, Steps: stepRows(priors, res, r.out.redact.Redact),
 	})
 	if err == nil {
@@ -410,16 +441,18 @@ func installProblem(res installer.RunResult, spec adapters.LXCSpec, out output) 
 // reportInstall toont het resultaat. Zonder --json: bij succes stdout (stappen, melding
 // en URL); bij een fout stderr (exitcode 1, stdout leeg), bij een onderbreking stderr
 // (exitcode 130), en alleen als het terugdraaien mislukte, na een lege regel, een aparte
-// waarschuwing. Met --json gaat precies één installReport naar stdout (status, stappen,
-// steps, url, fout met code en volgende_stap, terugdraai_waarschuwing, error en
-// rollback_warning) en blijft stderr leeg, ook bij een fout of onderbreking; de
-// exitcode is 0, 1 of 130.
-func reportInstall(res installer.RunResult, spec adapters.LXCSpec, url string, asJSON bool, out output) int {
+// waarschuwing. In de automatische flow (auto != nil) staat bij een fout na de melding
+// per teruggedraaide stap een regel (rolledBackLines). Met --json gaat precies één
+// installReport naar stdout (status, stappen, steps, url, fout met code en volgende_stap,
+// terugdraai_waarschuwing, error, rollback_warning en bij auto de gekozen waarden) en
+// blijft stderr leeg, ook bij een fout of onderbreking; de exitcode is 0, 1 of 130.
+func reportInstall(res installer.RunResult, spec adapters.LXCSpec, url string, asJSON bool, out output, auto *installer.AutoChoice) int {
 	res = redactRunResult(res, out.redact.Redact)
 	problem, warning := installProblem(res, spec, out)
 	if asJSON {
 		report := installReport{
 			RunResult:              res,
+			AutoChoice:             auto,
 			Status:                 reportStatus(res),
 			Stappen:                res.Steps,
 			URL:                    reportURL(res, url),
@@ -427,6 +460,9 @@ func reportInstall(res installer.RunResult, spec adapters.LXCSpec, url string, a
 			TerugdraaiWaarschuwing: redactRollbackReport(rollbackReportFor(res, spec.VMID, spec.Hostname, out.msg), out.redact.Redact),
 			Error:                  out.redact.Redact(problem),
 			RollbackWarning:        out.redact.Redact(warning),
+		}
+		if auto != nil {
+			report.ContainerID = auto.VMID
 		}
 		if code := out.json(report); code != exitOK {
 			return code
@@ -443,6 +479,9 @@ func reportInstall(res installer.RunResult, spec adapters.LXCSpec, url string, a
 		return out.text(out.redact.Redact(formatInstallSuccess(res, spec.VMID, spec.Hostname, url, out.msg)))
 	}
 	text := problem
+	if auto != nil {
+		text += rolledBackLines(res, out.msg)
+	}
 	if warning != "" {
 		text += "\n\n" + warning
 	}

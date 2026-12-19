@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 func runConfig(cmd command, args []string, stdin io.Reader, asJSON bool, out output) int {
@@ -16,7 +17,7 @@ func runConfig(cmd command, args []string, stdin io.Reader, asJSON bool, out out
 		}
 		return out.failure(exitUsage, out.msg["configFlagError"]+"\n"+commandHelp(cmd, out.msg))
 	}
-	cfg, code, ok := loadInstallConfig(cmd, flags, *path, values, stdin, out)
+	cfg, code, ok := loadInstallConfig(cmd, flags, *path, values, stdin, out, false)
 	if !ok {
 		return code
 	}
@@ -25,7 +26,9 @@ func runConfig(cmd command, args []string, stdin io.Reader, asJSON bool, out out
 
 // loadInstallConfig leest, samenvoegt en valideert de configuratie na het parsen van de vlaggen.
 // ok=false betekent dat de fout al op stderr staat en code de exitcode is.
-func loadInstallConfig(cmd command, flags *flag.FlagSet, path string, values *installConfig, stdin io.Reader, out output) (installConfig, int, bool) {
+// Met auto (nepadapter bij `install`) zijn storage, bridge en name niet verplicht
+// (de installer kiest ze zelf) en geldt DHCP als het IP-veld leeg is.
+func loadInstallConfig(cmd command, flags *flag.FlagSet, path string, values *installConfig, stdin io.Reader, out output, auto bool) (installConfig, int, bool) {
 	if flags.NArg() != 0 || path == "" {
 		return installConfig{}, out.failure(exitUsage, out.msg["configFlagError"]+"\n"+commandHelp(cmd, out.msg)), false
 	}
@@ -40,7 +43,14 @@ func loadInstallConfig(cmd command, flags *flag.FlagSet, path string, values *in
 	explicit := make(map[string]bool)
 	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
 	cfg := mergeInstallConfig(file, *values, explicit)
-	if issue := validateInstallConfig(cfg); issue != nil {
+	if auto && strings.TrimSpace(cfg.IP) == "" {
+		cfg.DHCP = true
+	}
+	issue = validateInstallConfig(cfg)
+	if auto {
+		issue = validateAutoConfig(cfg)
+	}
+	if issue != nil {
 		return installConfig{}, configUsageError(issue, out), false
 	}
 	return cfg, exitOK, true

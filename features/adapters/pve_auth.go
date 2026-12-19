@@ -151,7 +151,6 @@ func (a *RealPVEAuth) Login(ctx context.Context, user, password string) (PVESess
 
 // AnswerTFA: POST /access/ticket met username=s.User, password="totp:"+code en "tfa-challenge"=s.Ticket
 // (Proxmox VE 7/8). Status 401 -> ErrTFACodeWrong. Antwoord: ticket + CSRFPreventionToken van de echte sessie.
-// Zoek zo nodig de exacte parameters op in de Proxmox API-viewer (pve.proxmox.com/pve-docs/api-viewer, /access/ticket).
 func (a *RealPVEAuth) AnswerTFA(ctx context.Context, s PVESession, code string) (PVESession, error) {
 	var out struct {
 		Data struct {
@@ -168,7 +167,7 @@ func (a *RealPVEAuth) AnswerTFA(ctx context.Context, s PVESession, code string) 
 		return PVESession{}, err
 	}
 	if out.Data.Ticket == "" {
-		return PVESession{}, errors.New("Proxmox gaf geen inlogticket")
+		return PVESession{}, errors.New("proxmox gaf geen inlogticket")
 	}
 	return PVESession{User: s.User, Ticket: out.Data.Ticket, CSRF: out.Data.CSRF}, nil
 }

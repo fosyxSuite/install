@@ -56,11 +56,17 @@ func coreURL(cfg installConfig) string {
 }
 
 // stepStatusText is de statustekst van een stap: create-container met status done
-// geeft "aangemaakt" (created); anders msg["stepStatus."+Status], en ontbreekt die,
-// de ruwe Status.
+// geeft "aangemaakt" (created); een stap met status done en een eigen tekst in
+// msg["stepDone."+naam] (de automatische stappen) geeft die tekst; anders
+// msg["stepStatus."+Status], en ontbreekt die, de ruwe Status.
 func stepStatusText(step installer.StepResult, msg messages) string {
 	if step.Name == installer.StepCreateContainer && step.Status == installer.StatusDone {
 		return createdStatusText(msg)
+	}
+	if step.Status == installer.StatusDone {
+		if text, ok := msg["stepDone."+step.Name]; ok {
+			return text
+		}
 	}
 	if status, ok := msg["stepStatus."+step.Status]; ok {
 		return status
@@ -68,7 +74,9 @@ func stepStatusText(step installer.StepResult, msg messages) string {
 	return step.Status
 }
 
-// formatInstallSuccess maakt de stdout-tekst van een geslaagde run. Eerst één regel per
+// formatInstallSuccess maakt de stdout-tekst van een geslaagde run. Staat er een
+// msg["choiceLine"] (automatische keuzes van een verse run), dan is dat de eerste regel.
+// Dan één regel per
 // stap in res.Steps, in volgorde: "- " + label + ": " + status, met label = msg["step."+naam]
 // (ontbreekt die sleutel: de naam) en status = stepStatusText. Daarna de
 // containerSummary-regel, maar alleen als die niet de "bestaat al"-samenvatting is
@@ -82,6 +90,9 @@ func stepStatusText(step installer.StepResult, msg messages) string {
 // Regels gescheiden door "\n"; de tekst eindigt met precies één "\n".
 func formatInstallSuccess(res installer.RunResult, vmid int, name, url string, msg messages) string {
 	var b strings.Builder
+	if line := msg["choiceLine"]; line != "" {
+		b.WriteString(line + "\n")
+	}
 	allDone := len(res.Steps) > 0
 	for _, step := range res.Steps {
 		label, ok := msg["step."+step.Name]
