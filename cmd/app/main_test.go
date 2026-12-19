@@ -13,10 +13,10 @@ import (
 	"fosyxinstaller/platform"
 )
 
-// Rechtgezet: exec zette alleen een vaste lijst sleutels uit env; extra sleutels (zoals APP_DBM_TIMEOUT) werden genegeerd, waardoor de database-wachttijd onbegrensd bleef en de test vastliep. Nu worden alle sleutels uit env gezet.
+// exec zet alle sleutels uit env (ook extra zoals APP_COREDB_TIMEOUT) als omgevingsvariabele.
 func exec(t *testing.T, env map[string]string, args ...string) (int, string, string) {
 	t.Helper()
-	for _, key := range []string{"APP_LANG", "APP_ADAPTER", "APP_SCENARIO", "FOSYX_PVE_TOKEN", "DB_DSN", "DATA_DIR", "APP_DBM_TIMEOUT"} {
+	for _, key := range []string{"APP_LANG", "APP_ADAPTER", "APP_SCENARIO", "FOSYX_PVE_TOKEN", "DB_DSN", "DATA_DIR", "APP_COREDB_TIMEOUT"} {
 		t.Setenv(key, env[key])
 	}
 	for key, value := range env {
@@ -108,6 +108,7 @@ func TestVersion(t *testing.T) {
 	}
 }
 
+// Rechtgezet: zonder argumenten start nu de wizard (story: installer zonder parameters = wizard), dus het oude hulpgeval is hier vervallen.
 func TestHelp(t *testing.T) {
 	cases := []struct {
 		name string
@@ -116,10 +117,6 @@ func TestHelp(t *testing.T) {
 	}{
 		{
 			name: "help", args: []string{"help"},
-			want: []string{"\n  status ", "\n  version ", "\n  help ", "\nVoorbeelden:\n", "\napp version --json\n"},
-		},
-		{
-			name: "zonder argumenten",
 			want: []string{"\n  status ", "\n  version ", "\n  help ", "\nVoorbeelden:\n", "\napp version --json\n"},
 		},
 		{

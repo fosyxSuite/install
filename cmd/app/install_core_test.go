@@ -16,7 +16,7 @@ type coreRunJSON struct {
 	Error string
 }
 
-func TestInstallHasFourStepsWithCoreLast(t *testing.T) {
+func TestInstallHasFiveStepsWithRegisterHostLast(t *testing.T) {
 	path := writeInstallFile(t, "install.json", installJSON)
 	env, _ := installEnv(t)
 	code, out, errs := exec(t, env, "--adapter", "fake", "--json", "install", "--config", path, "--yes")
@@ -27,7 +27,8 @@ func TestInstallHasFourStepsWithCoreLast(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
-	if len(res.Steps) != 4 || res.Steps[2].Name != "database" || res.Steps[3].Name != "core" || res.Steps[3].Status != "done" {
+	if len(res.Steps) != 5 || res.Steps[2].Name != "database" || res.Steps[3].Name != "core" || res.Steps[3].Status != "done" ||
+		res.Steps[4].Name != "register-host" || res.Steps[4].Status != "done" {
 		t.Fatalf("stappen: %+v", res.Steps)
 	}
 }
@@ -43,7 +44,7 @@ func TestInstallHealthFailsRollsBackWithExit1(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
-	if len(res.Steps) != 4 || res.Steps[3].Status != "failed" && res.Steps[3].Status != "rolled_back" {
+	if len(res.Steps) != 5 || res.Steps[3].Status != "failed" && res.Steps[3].Status != "rolled_back" || res.Steps[4].Status != "skipped" {
 		t.Fatalf("stappen: %+v", res.Steps)
 	}
 	if res.Steps[0].Status != "rolled_back" || !strings.Contains(res.Error, "gezondheidscontrole") {
@@ -51,7 +52,7 @@ func TestInstallHealthFailsRollsBackWithExit1(t *testing.T) {
 	}
 }
 
-func TestInstallSecondRunSkipsAllFourSteps(t *testing.T) {
+func TestInstallSecondRunSkipsAllFiveSteps(t *testing.T) {
 	path := writeInstallFile(t, "install.json", installJSON)
 	env, _ := installEnv(t)
 	if code, _, errs := exec(t, env, "--adapter", "fake", "install", "--config", path, "--yes"); code != 0 {
@@ -62,7 +63,7 @@ func TestInstallSecondRunSkipsAllFourSteps(t *testing.T) {
 		t.Fatalf("tweede run: code %d, %q", code, errs)
 	}
 	var res coreRunJSON
-	if err := json.Unmarshal([]byte(out), &res); err != nil || len(res.Steps) != 4 {
+	if err := json.Unmarshal([]byte(out), &res); err != nil || len(res.Steps) != 5 {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
 	for _, s := range res.Steps {
@@ -119,7 +120,8 @@ func TestInstallJSONHasURLAndStepStatusWithoutPassword(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
-	if got.URL != "https://fosyx.example.org" || len(got.Steps) != 4 {
+	// Rechtgezet: in JSON staat nu de URL op het IPv4-adres van de Core-container (nepadres 192.168.100.10).
+	if got.URL != "https://192.168.100.10/" || len(got.Steps) != 5 {
 		t.Fatalf("url %q, stappen %+v", got.URL, got.Steps)
 	}
 	for _, s := range got.Steps {
@@ -147,7 +149,8 @@ func TestInstallURLUsesIPWhenDomainIsAnIP(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
-	if got.URL != "https://192.168.1.50" {
+	// Rechtgezet: in JSON staat nu de URL op het IPv4-adres van de Core-container (nepadres 192.168.100.10).
+	if got.URL != "https://192.168.100.10/" {
 		t.Errorf("url = %q", got.URL)
 	}
 }
@@ -155,27 +158,29 @@ func TestInstallURLUsesIPWhenDomainIsAnIP(t *testing.T) {
 // generatedPasswordJSON vraagt om een gegenereerd wachtwoord (secret:-verwijzing).
 const generatedPasswordJSON = `{"host":"pve.lan","storage":"local-lvm","bridge":"vmbr0","dhcp":true,"name":"fosyx","domain":"example.org","admin":{"username":"beheerder","password_ref":"secret:admin-password"}}`
 
-var shownPasswordRe = regexp.MustCompile(`Beheerderswachtwoord: ([A-Za-z0-9]{24})\n`)
+func TestShowAdminPasswordIsRejectedWithExit2AndChangesNothing(t *testing.T) {
+	for _, cmd := range []string{"install", "wizard"} {
+		path := writeInstallFile(t, "install.json", generatedPasswordJSON)
+		env, dir := installEnv(t)
+		args := []string{"--adapter", "fake", cmd, "--show-admin-password"}
+		if cmd == "install" {
+			args = []string{"--adapter", "fake", cmd, "--config", path, "--yes", "--show-admin-password"}
+		}
+		code, out, errs := exec(t, env, args...)
+		if code != 2 || !strings.Contains(errs, "onbekende optie: --show-admin-password") || out != "" {
+			t.Errorf("%s: code %d, stdout %q, stderr %q", cmd, code, out, errs)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "admin-password.enc")); err == nil {
+			t.Errorf("%s: er is toch iets aangemaakt", cmd)
+		}
+	}
+}
 
-func TestInstallShowAdminPasswordShowsGeneratedPasswordOnce(t *testing.T) {
-	path := writeInstallFile(t, "install.json", generatedPasswordJSON)
-	env, dir := installEnv(t)
-	code, out, errs := exec(t, env, "--adapter", "fake", "install", "--config", path, "--yes", "--show-admin-password")
-	if code != 0 {
-		t.Fatalf("code %d, stderr %q", code, errs)
-	}
-	m := shownPasswordRe.FindStringSubmatch(out)
-	if m == nil {
-		t.Fatalf("wachtwoordregel ontbreekt op stdout:\n%s", out)
-	}
-	if n := strings.Count(out, m[1]); n != 1 {
-		t.Errorf("wachtwoord %d keer op stdout:\n%s", n, out)
-	}
-	if strings.Contains(errs, m[1]) {
-		t.Errorf("wachtwoord op stderr: %q", errs)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "admin-password.enc")); err != nil {
-		t.Errorf("admin-password.enc ontbreekt: %v", err)
+func TestHelpDoesNotMentionShowAdminPassword(t *testing.T) {
+	env, _ := installEnv(t)
+	code, out, errs := exec(t, env, "--help")
+	if code != 0 || strings.Contains(out+errs, "show-admin-password") {
+		t.Errorf("code %d, uitvoer %q %q", code, out, errs)
 	}
 }
 
@@ -207,10 +212,10 @@ func TestInstallWithoutFlagPointsToFileAndHidesPassword(t *testing.T) {
 	}
 }
 
-func TestInstallJSONNeverContainsPasswordEvenWithFlag(t *testing.T) {
+func TestInstallJSONNeverContainsPassword(t *testing.T) {
 	path := writeInstallFile(t, "install.json", generatedPasswordJSON)
 	env, dir := installEnv(t)
-	code, out, errs := exec(t, env, "--adapter", "fake", "--json", "install", "--config", path, "--yes", "--show-admin-password")
+	code, out, errs := exec(t, env, "--adapter", "fake", "--json", "install", "--config", path, "--yes")
 	if code != 0 {
 		t.Fatalf("code %d, stderr %q", code, errs)
 	}
@@ -234,19 +239,20 @@ func TestInstallJSONNeverContainsPasswordEvenWithFlag(t *testing.T) {
 func TestAdminPasswordFileHasNoReadablePassword(t *testing.T) {
 	path := writeInstallFile(t, "install.json", generatedPasswordJSON)
 	env, dir := installEnv(t)
-	code, out, errs := exec(t, env, "--adapter", "fake", "install", "--config", path, "--yes", "--show-admin-password")
+	code, _, errs := exec(t, env, "--adapter", "fake", "install", "--config", path, "--yes")
 	if code != 0 {
 		t.Fatalf("code %d, stderr %q", code, errs)
-	}
-	m := shownPasswordRe.FindStringSubmatch(out)
-	if m == nil {
-		t.Fatalf("wachtwoordregel ontbreekt:\n%s", out)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "admin-password.enc"))
 	if err != nil || len(data) == 0 {
 		t.Fatalf("bestand: %v (%d bytes)", err, len(data))
 	}
-	if strings.Contains(string(data), m[1]) {
-		t.Error("admin-password.enc bevat het wachtwoord leesbaar")
+	svc, err := secrets.NewService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pw, err := secrets.RevealAdminPassword(svc, filepath.Join(dir, "admin-password.enc"))
+	if err != nil || pw == "" || strings.Contains(string(data), pw) {
+		t.Errorf("admin-password.enc bevat het wachtwoord leesbaar of is onleesbaar: %v", err)
 	}
 }

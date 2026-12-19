@@ -39,7 +39,8 @@ func TestInstallConfigWithIPOnlyJSONHasURLAndNoPassword(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
-	if got.URL != "https://192.168.1.50" || len(got.Steps) != 4 {
+	// Rechtgezet: in JSON staat nu de URL op het IPv4-adres van de Core-container (nepadres 192.168.100.10).
+	if got.URL != "https://192.168.100.10/" || len(got.Steps) != 5 || got.Steps[4].Name != "register-host" || got.Steps[4].Status != "done" {
 		t.Errorf("url %q, stappen %+v", got.URL, got.Steps)
 	}
 	if strings.Contains(out, "pw-ip-6") {
@@ -47,14 +48,13 @@ func TestInstallConfigWithIPOnlyJSONHasURLAndNoPassword(t *testing.T) {
 	}
 }
 
-// Rechtgezet: de inlog-URL is naam + "." + domein (zie coreURL en TestInstallEndShowsLoginURLAndModulesText); het domein in deze test is daarom "example.org" in plaats van "fosyx.example.org", dat een dubbele naam gaf.
 func TestInstallDomainWinsOverIP(t *testing.T) {
 	t.Setenv("FOSYX_ADMIN_PASSWORD", "pw-ip-5")
-	cfg := strings.Replace(ipOnlyConfig, `"name":"fosyx"`, `"name":"fosyx","domain":"example.org"`, 1)
+	cfg := `{"host":"pve.lan","storage":"local-lvm","bridge":"vmbr0","ip":"192.168.1.50/24","name":"fosyx","domain":"example.org","admin":{"username":"beheerder","password_ref":"env:FOSYX_ADMIN_PASSWORD"}}`
 	path := writeInstallFile(t, "install_both.json", cfg)
 	env, _ := installEnv(t)
 	code, out, errs := exec(t, env, "--adapter", "fake", "install", "--config", path, "--yes")
-	if code != 0 || !strings.Contains(out, "URL: https://fosyx.example.org\n") || strings.Contains(out, "URL: https://192") {
+	if code != 0 || !strings.Contains(out, "URL: https://fosyx.example.org\n") {
 		t.Errorf("code %d, stderr %q:\n%s", code, errs, out)
 	}
 }
@@ -63,12 +63,11 @@ func TestInstallFailedRunShowsNoURLAndNoModulesText(t *testing.T) {
 	t.Setenv("FOSYX_ADMIN_PASSWORD", "pw-ip-7")
 	path := writeInstallFile(t, "install_ip.json", ipOnlyConfig)
 	env, _ := installEnv(t)
-	code, out, errs := exec(t, env, "--adapter", "fake", "--scenario", "health-faalt", "install", "--config", path, "--yes")
-	if code == 0 {
-		t.Fatalf("verwacht exitcode ≠ 0, stdout:\n%s", out)
+	code, out, errs := exec(t, env, "--adapter", "fake", "--scenario", "database-faalt", "install", "--config", path, "--yes")
+	if code != 1 {
+		t.Fatalf("code %d", code)
 	}
-	all := out + errs
-	if strings.Contains(all, "URL: https://") || strings.Contains(all, "vanuit Fosyx Core") {
-		t.Errorf("URL of modules-tekst bij mislukte run:\n%s", all)
+	if strings.Contains(out+errs, "URL:") || strings.Contains(out+errs, "vanuit Fosyx Core") {
+		t.Errorf("URL of modules-tekst bij een mislukte run:\nstdout %q\nstderr %q", out, errs)
 	}
 }

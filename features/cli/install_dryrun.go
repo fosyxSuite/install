@@ -31,6 +31,15 @@ func dryRunRequested(args []string) bool {
 	return slices.Contains(args, "--dry-run") || slices.Contains(args, "--dry-run=true")
 }
 
+// dryRunAddress geeft het Proxmox-adres voor de preflight: joinAddress(address, port) als
+// address gegeven is, anders host (cfg.Host).
+func dryRunAddress(address, port, host string) string {
+	if address != "" {
+		return joinAddress(address, port)
+	}
+	return host
+}
+
 // runInstallDryRun voert `app install --dry-run --config PAD` uit: preflight en stappenoverzicht,
 // zonder iets te wijzigen. Exitcode 0; 1 bij een preflight-fout (overzicht wordt toch getoond);
 // 2 bij een ontbrekend of ongeldig configuratiebestand of verkeerd gebruik.
@@ -49,6 +58,7 @@ func runInstallDryRunMode(cmd command, args []string, opts adapters.GlobalOption
 	tokenID := flags.String("token-id", "", "")
 	node := flags.String("node", "pve", "")
 	certFP := flags.String("cert-fingerprint", "", "")
+	rf := addRealFlags(flags)
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *path == "" {
 		return out.failure(exitUsage, out.msg["dryRunNeedsConfig"])
 	}
@@ -70,7 +80,10 @@ func runInstallDryRunMode(cmd command, args []string, opts adapters.GlobalOption
 	if cfg.Host == "" {
 		return out.failure(exitUsage, out.msg["dryRunMissingHost"])
 	}
-	rc := adapters.RealConfig{Address: cfg.Host, Node: *node, TokenID: *tokenID, Secret: secret, CertFingerprint: *certFP}
+	rc := adapters.RealConfig{
+		Address: dryRunAddress(*rf.address, *rf.port, cfg.Host),
+		Node:    *node, TokenID: *tokenID, Secret: secret, CertFingerprint: *certFP,
+	}
 	checks, code, ok := dryRunPreflight(opts, rc, offline, out)
 	if !ok {
 		return code

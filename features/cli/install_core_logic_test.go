@@ -3,7 +3,6 @@ package cli
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -86,36 +85,13 @@ func TestResolveCorePasswordCorruptStoredFileFails(t *testing.T) {
 	}
 }
 
-func TestExtractShowAdminPassword(t *testing.T) {
-	cases := []struct {
-		in   []string
-		rest []string
-		show bool
-	}{
-		{[]string{"--config", "a.json", "--show-admin-password", "--yes"}, []string{"--config", "a.json", "--yes"}, true},
-		{[]string{"--config", "a.json"}, []string{"--config", "a.json"}, false},
-		{[]string{"-show-admin-password=false", "--yes"}, []string{"--yes"}, false},
-		{[]string{"--show-admin-password=true"}, []string{}, true},
-	}
-	for _, c := range cases {
-		rest, show := extractShowAdminPassword(c.in)
-		if !reflect.DeepEqual(rest, c.rest) || show != c.show {
-			t.Errorf("%v: %v %v, wil %v %v", c.in, rest, show, c.rest, c.show)
-		}
-	}
-}
-
-func TestFormatAdminPasswordNote(t *testing.T) {
+func TestFormatAdminPasswordNoteNeverShowsPassword(t *testing.T) {
 	path := "/data/admin-password.enc"
-	if got := formatAdminPasswordNote(adminPasswordNote{Show: true, Path: path}); got != "" {
+	if got := formatAdminPasswordNote(adminPasswordNote{Path: path}); got != "" {
 		t.Errorf("zonder wachtwoord: %q", got)
 	}
-	hidden := formatAdminPasswordNote(adminPasswordNote{Password: "Geheim123", Path: path})
-	if strings.Contains(hidden, "Geheim123") || !strings.Contains(hidden, path) {
-		t.Errorf("zonder vlag: %q", hidden)
-	}
-	shown := formatAdminPasswordNote(adminPasswordNote{Show: true, Password: "Geheim123", Path: path})
-	if strings.Count(shown, "Geheim123") != 1 || !strings.Contains(shown, "Beheerderswachtwoord: Geheim123") {
-		t.Errorf("met vlag: %q", shown)
+	note := formatAdminPasswordNote(adminPasswordNote{Password: "Geheim123", Path: path})
+	if strings.Contains(note, "Geheim123") || !strings.Contains(note, path) {
+		t.Errorf("melding: %q", note)
 	}
 }

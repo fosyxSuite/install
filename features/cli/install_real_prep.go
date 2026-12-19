@@ -12,8 +12,8 @@ import (
 	"fosyxinstaller/features/bundle"
 )
 
-// realArtifacts zijn de pakketten voor de echte installatie: Core en het YugabyteDB-archief.
-// DBM is leeg als de database online wordt gedownload (in de container).
+// realArtifacts zijn de pakketten voor de echte installatie: Core en het
+// (optionele) databasepakket uit de offline-bundel.
 type realArtifacts struct {
 	Core adapters.CoreArtifact
 	DBM  []byte

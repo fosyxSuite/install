@@ -11,7 +11,7 @@ import (
 
 // buildRealCore geeft de echte Core-adapter, lazy gebouwd (zie lazyCore): het pakket komt
 // uit r.art (al opgehaald door prepareReal, uit GitHub of de bundel), de DSN uit het
-// databasegeheim van stap 'database' en de vaste databasedefinitie in adapters/dbdef.go.
+// databasegeheim van stap 'database' en het adres van core-db (coreDSNFrom).
 func (r *installRun) buildRealCore(scenarioName, user, password string) (adapters.Core, error) {
 	return &lazyCore{build: func() (adapters.Core, error) { return r.makeRealCore(user, password) }}, nil
 }
@@ -32,11 +32,10 @@ func (r *installRun) makeRealCore(user, password string) (adapters.Core, error) 
 		return nil, fmt.Errorf("geheimenopslag openen is mislukt: %w", err)
 	}
 	store := secrets.NewRepository(r.st.db, service, nil)
-	dbPassword, err := store.GetDBPassword(ctx, fmt.Sprintf("vm%d", r.spec.VMID))
+	dsn, dbPassword, err := r.coreDSNFrom(ctx, set.Proxmox, store)
 	if err != nil {
-		return nil, fmt.Errorf("databasewachtwoord niet gevonden: %w", err)
+		return nil, err
 	}
-	dsn := adapters.BuildDBDSN(r.spec.Hostname, dbPassword)
 	jwtSecret, err := adapters.NewJWTSecret(rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("JWT-geheim maken is mislukt: %w", err)

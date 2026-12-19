@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestInstallSuccessShowsDatabaseStepDoneWithFourSteps(t *testing.T) {
+func TestInstallSuccessShowsDatabaseStepDoneWithFiveSteps(t *testing.T) {
 	path := writeInstallFile(t, "install.json", installJSON)
 	env, _ := installEnv(t)
 	code, out, errs := exec(t, env, "--adapter", "fake", "--json", "install", "--config", path, "--yes")
@@ -19,8 +19,8 @@ func TestInstallSuccessShowsDatabaseStepDoneWithFourSteps(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
-	// Vier stappen: create-container, start-container, database, core.
-	if len(res.Steps) != 4 || res.Steps[2].Name != "database" || res.Steps[3].Name != "core" {
+	// Vijf stappen: create-container, start-container, database, core, register-host.
+	if len(res.Steps) != 5 || res.Steps[2].Name != "database" || res.Steps[3].Name != "core" || res.Steps[4].Name != "register-host" {
 		t.Fatalf("stappen: %+v", res.Steps)
 	}
 	if s := res.Steps[2].Status; s != "done" && s != "already_done" {
@@ -55,7 +55,7 @@ func TestStatusShowsDatabaseStepWithoutPassword(t *testing.T) {
 func TestInstallDBMNeverReadyTimesOutWithReadableErrorExit1(t *testing.T) {
 	path := writeInstallFile(t, "install.json", installJSON)
 	env, _ := installEnv(t)
-	env["APP_DBM_TIMEOUT"] = "50ms"
+	env["APP_COREDB_TIMEOUT"] = "50ms"
 	code, out, errs := exec(t, env, "--scenario", "dbm-nooit-klaar", "install", "--config", path, "--yes")
 	if code != 1 || out != "" {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errs)

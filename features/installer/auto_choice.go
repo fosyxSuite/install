@@ -13,12 +13,14 @@ import (
 const (
 	AutoBridge       = "vmbr0"
 	AutoName         = "fosyx-core"
-	AutoTemplateName = "debian-12"
+	AutoTemplateName = "debian-13"
 	AutoFirstVMID    = 100
 	// AutoMinFreeBytes is de minimale vrije ruimte van de gekozen opslag (8 GB).
 	AutoMinFreeBytes = int64(8) << 30
-	// TemplateFile is het Debian 12-template dat de installer gebruikt.
-	TemplateFile = "debian-12-standard_12.7-1_amd64.tar.zst"
+	// TemplateFile is het Debian 13-template dat de installer gebruikt.
+	TemplateFile = "debian-13-standard_13.0-1_amd64.tar.zst"
+	// AutoIPMode is de enige netwerkmodus van de automatische flow.
+	AutoIPMode = "dhcp"
 )
 
 // TemplateVolID is de volume-naam van het template op opslag storage.
@@ -34,8 +36,9 @@ type AutoChoice struct {
 	VMID     int    `json:"vmid"`
 	Name     string `json:"name"`
 	Template string `json:"template"`
-	IPv4     string `json:"ipv4"` // altijd "dhcp"
-	IPv6     bool   `json:"ipv6"` // altijd false
+	IPv4     string `json:"ipv4"`    // altijd "dhcp"
+	IPv6     bool   `json:"ipv6"`    // altijd false
+	IPMode   string `json:"ip_mode"` // altijd "dhcp"
 }
 
 // ChooseStorage geeft de naam van de eerste opslag (volgorde van de lijst) die
@@ -87,6 +90,48 @@ func ChooseBridge(bridges []adapters.Bridge) (string, error) {
 	return "", fmt.Errorf("bridge %s ontbreekt; aanwezig: %s", AutoBridge, lijst)
 }
 
+// CheckGiven controleert een opgegeven opslag en bridge tegen de hostfeiten. Een lege
+// naam wordt overgeslagen. Ontbreekt de opslag: "opslag X bestaat niet op de host;
+// aanwezig: a, b" (of "aanwezig: geen"). Ontbreekt de bridge: "bridge X bestaat niet op
+// de host; aanwezig: ...". Falen beide, dan één fout met beide regels (opslag eerst,
+// gescheiden door "\n").
+func CheckGiven(f adapters.HostFacts, storage, bridge string) error {
+	var fouten []string
+	if storage != "" {
+		var namen []string
+		found := false
+		for _, s := range f.Storages {
+			namen = append(namen, s.Name)
+			found = found || s.Name == storage
+		}
+		if !found {
+			fouten = append(fouten, fmt.Sprintf("opslag %s bestaat niet op de host; aanwezig: %s", storage, listOrNone(namen)))
+		}
+	}
+	if bridge != "" {
+		var namen []string
+		found := false
+		for _, b := range f.Bridges {
+			namen = append(namen, b.Name)
+			found = found || b.Name == bridge
+		}
+		if !found {
+			fouten = append(fouten, fmt.Sprintf("bridge %s bestaat niet op de host; aanwezig: %s", bridge, listOrNone(namen)))
+		}
+	}
+	if len(fouten) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s", strings.Join(fouten, "\n"))
+}
+
+func listOrNone(namen []string) string {
+	if len(namen) == 0 {
+		return "geen"
+	}
+	return strings.Join(namen, ", ")
+}
+
 // LowestFreeVMID geeft het laagste ID >= AutoFirstVMID dat niet in used staat.
 func LowestFreeVMID(used []int) int {
 	taken := make(map[int]bool, len(used))
@@ -101,10 +146,10 @@ func LowestFreeVMID(used []int) int {
 }
 
 // NeedsTemplateDownload is true als geen enkele volume-naam in have (bv.
-// "local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst") "vztmpl/debian-12" bevat.
+// "local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst") "vztmpl/debian-13" bevat.
 func NeedsTemplateDownload(have []string) bool {
 	for _, name := range have {
-		if strings.Contains(name, "vztmpl/debian-12") {
+		if strings.Contains(name, "vztmpl/debian-13") {
 			return false
 		}
 	}
@@ -114,7 +159,7 @@ func NeedsTemplateDownload(have []string) bool {
 // BuildAutoChoice combineert de keuzes: node, storages, bridges, usedVMIDs en
 // needBytes. Controleert eerst opslag en bridge (opslagfout eerst), zodat er
 // niets is aangemaakt bij een fout. Zet Name=AutoName, Bridge, IPv4="dhcp",
-// IPv6=false, VMID=LowestFreeVMID(used), Template=AutoTemplateName.
+// IPMode="dhcp", IPv6=false, VMID=LowestFreeVMID(used), Template=AutoTemplateName.
 func BuildAutoChoice(node string, storages []adapters.Storage, bridges []adapters.Bridge, usedVMIDs []int, needBytes int64) (AutoChoice, error) {
 	storage, err := ChooseStorage(storages, needBytes)
 	if err != nil {
@@ -133,16 +178,17 @@ func BuildAutoChoice(node string, storages []adapters.Storage, bridges []adapter
 		Template: AutoTemplateName,
 		IPv4:     "dhcp",
 		IPv6:     false,
+		IPMode:   AutoIPMode,
 	}, nil
 }
 
 // ResolveChoice maakt de keuze voor een run uit de hostfeiten f. Waarden die de
 // gebruiker al gaf (storage, bridge, name; lege string = niet gegeven) gaan voor en
-// worden niet gecontroleerd. De rest kiest hij:
+// worden niet gecontroleerd (zie CheckGiven). De rest kiest hij:
 //   - storage ontbreekt: ChooseStorage(f.Storages, AutoMinFreeBytes);
 //   - bridge ontbreekt: ChooseBridge(f.Bridges);
 //   - name ontbreekt: AutoName; VMID = LowestFreeVMID(f.UsedVMIDs); Node = f.Node;
-//     Template = TemplateFile; IPv4 "dhcp"; IPv6 false.
+//     Template = TemplateFile; IPv4 "dhcp"; IPMode "dhcp"; IPv6 false.
 //
 // Falen opslag én bridge, dan geeft hij ÉÉN fout met beide meldingen onder elkaar
 // (opslagmelding eerst, gescheiden door "\n"), zodat elke opslag en bridge met zijn
@@ -183,6 +229,7 @@ func ResolveChoice(f adapters.HostFacts, storage, bridge, name string) (AutoChoi
 		Template: TemplateFile,
 		IPv4:     "dhcp",
 		IPv6:     false,
+		IPMode:   AutoIPMode,
 	}, nil
 }
 
@@ -209,7 +256,7 @@ func FormatChoiceLines(c AutoChoice) []string {
 }
 
 // ChoiceJSON geeft c als JSON-bytes met de sleutels node, storage, bridge,
-// vmid, name, template, ipv4, ipv6 (de json-tags van AutoChoice).
+// vmid, name, template, ipv4, ipv6, ip_mode (de json-tags van AutoChoice).
 func ChoiceJSON(c AutoChoice) ([]byte, error) {
 	return json.Marshal(c)
 }

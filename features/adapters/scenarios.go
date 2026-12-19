@@ -11,6 +11,9 @@ import (
 // die een geheim bevat. Zo is aantoonbaar dat de redactie het geheim maskeert.
 const SecretInErrorScenario = "geheim-in-fout"
 
+// CoreHealthFailsAlias is een alias van CoreHealthFails (naam uit de acceptatiecriteria).
+const CoreHealthFailsAlias = "gezondheid-faalt"
+
 // rollbackFailsScenario is het scenario waarin de databasestap faalt en daarna ook het
 // verwijderen van de container (stap delete), zodat het terugdraaien zelf mislukt.
 func rollbackFailsScenario() Scenario {
@@ -31,8 +34,9 @@ func rollbackFailsScenario() Scenario {
 // stappen terug (dat lukt). 'geheim-in-fout' doet hetzelfde, maar de foutmelding bevat
 // 'password=Geheim123!' (bedoeld om de redactie te tonen). 'dbm-nooit-klaar' en
 // 'dbm-installatie-mislukt' sturen de
-// nep-DBM (zie DBMScenarioFor) en draaien na de fout terug. 'health-faalt' laat de
-// gezondheidscontrole van de nep-Core falen (zie CoreScenarioFor) en draait terug.
+// nep-DBM (zie DBMScenarioFor) en draaien na de fout terug. 'health-faalt' (alias
+// 'gezondheid-faalt') laat de gezondheidscontrole van de nep-Core falen (zie
+// CoreScenarioFor) en draait terug.
 // 'create-container-faalt' en 'start-container-faalt' laten het aanmaken respectievelijk
 // starten van de container falen, zonder halve container in de nephost.
 // 'niet-ondersteund' maakt de nep-machine een Ubuntu (zie FakeMachine).
@@ -51,6 +55,7 @@ func BuiltinScenarios() map[string]Scenario {
 		"dbm-nooit-klaar":          {Name: "dbm-nooit-klaar", RollbackOnFailure: true},
 		"dbm-installatie-mislukt":  {Name: "dbm-installatie-mislukt", RollbackOnFailure: true},
 		CoreHealthFails:            {Name: CoreHealthFails, RollbackOnFailure: true},
+		CoreHealthFailsAlias:       {Name: CoreHealthFailsAlias, RollbackOnFailure: true},
 		"create-container-faalt":   {Name: "create-container-faalt", RollbackOnFailure: true, Fail: map[string]string{StepCreate: "aanmaken van de container is mislukt"}},
 		"start-container-faalt":    {Name: "start-container-faalt", RollbackOnFailure: true, Fail: map[string]string{StepStart: "starten van de container is mislukt"}},
 		ScenarioUnsupportedMachine: {Name: ScenarioUnsupportedMachine},

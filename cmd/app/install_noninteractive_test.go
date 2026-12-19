@@ -18,7 +18,8 @@ func TestNonInteractiveJSONSuccessIsOneResultWithStatusAndURL(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("geen één JSON-resultaat: %v\n%s", err, out)
 	}
-	if got["status"] != "ok" || got["url"] != "https://fosyx.example.org" || got["fout"] != nil {
+	// Rechtgezet: de story laat het slotoverzicht de URL op het IPv4-adres van de Core-container tonen (nepadres 192.168.100.10).
+	if got["status"] != "ok" || got["url"] != "https://192.168.100.10/" || got["fout"] != nil {
 		t.Errorf("onverwacht resultaat: %v", got)
 	}
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -12,43 +13,22 @@ import (
 // adminPasswordFile is de bestandsnaam in de datamap met het versleutelde beheerderswachtwoord.
 const adminPasswordFile = "admin-password.enc"
 
-// showAdminPasswordFlag is de vlag die het gegenereerde wachtwoord één keer toont.
-const showAdminPasswordFlag = "show-admin-password"
-
 // adminPasswordNote houdt bij wat er na een geslaagde stap 'core' over het
-// beheerderswachtwoord getoond moet worden. Show komt uit de vlag; Password
-// en Path worden door withCore gevuld, alleen als het wachtwoord gegenereerd is
-// en de stap 'core' in deze run slaagde.
+// beheerderswachtwoord gemeld moet worden. Password en Path worden door withCore
+// gevuld, alleen als het wachtwoord gegenereerd is en de stap 'core' in deze run
+// slaagde. Het wachtwoord zelf wordt nooit getoond. CoreIPv4 (door withCore gezet)
+// geeft het IPv4-adres van de Core-container voor het slotoverzicht (nil = onbekend).
 type adminPasswordNote struct {
-	Show     bool
 	Password string
 	Path     string
+	CoreIPv4 func(ctx context.Context) (string, error)
 }
 
-// extractShowAdminPassword haalt --show-admin-password (ook -show-admin-password, en
-// =true / =false) uit args en geeft de overige args plus of de vlag aan staat.
-func extractShowAdminPassword(args []string) ([]string, bool) {
-	rest := make([]string, 0, len(args))
-	show := false
-	for _, a := range args {
-		if flagName(a) != showAdminPasswordFlag {
-			rest = append(rest, a)
-			continue
-		}
-		show = !strings.HasSuffix(a, "=false")
-	}
-	return rest, show
-}
-
-// formatAdminPasswordNote geeft de regel(s) voor stdout. Zonder Password: "".
-// Met Show: "Beheerderswachtwoord: <ww>" en een tweede regel dat dit de enige keer is,
-// met het pad. Zonder Show: alleen een verwijzing naar Path, het wachtwoord staat er niet in.
+// formatAdminPasswordNote geeft de regel voor stdout: alleen een verwijzing naar Path,
+// het wachtwoord staat er nooit in. Zonder Password: "".
 func formatAdminPasswordNote(n adminPasswordNote) string {
 	if n.Password == "" {
 		return ""
-	}
-	if n.Show {
-		return fmt.Sprintf("Beheerderswachtwoord: %s\n(Dit wordt maar één keer getoond; het staat ook versleuteld in %s)\n", n.Password, n.Path)
 	}
 	return fmt.Sprintf("Beheerderswachtwoord: gegenereerd en versleuteld bewaard in %s\n", n.Path)
 }
@@ -56,7 +36,6 @@ func formatAdminPasswordNote(n adminPasswordNote) string {
 // adminPasswordSource zet een wachtwoordverwijzing uit de configuratie om in een bron:
 // "env:NAAM" geeft {Env: NAAM}, "file:PAD" geeft {File: PAD}. Elke andere waarde
 // (leeg, "secret:...") geeft een lege bron: het wachtwoord wordt dan gegenereerd.
-// Gebruik strings.HasPrefix/TrimPrefix zoals configSecrets in install_logic.go.
 func adminPasswordSource(ref string) secrets.AdminPasswordSource {
 	if strings.HasPrefix(ref, "env:") {
 		return secrets.AdminPasswordSource{Env: strings.TrimPrefix(ref, "env:")}

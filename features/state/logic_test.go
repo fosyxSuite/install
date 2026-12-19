@@ -83,7 +83,7 @@ func TestResolveDBPathReportsErrors(t *testing.T) {
 		env  map[string]string
 		want string
 	}{
-		{name: "ongeldige DSN heeft voorrang", env: map[string]string{"DB_DSN": "mysql:db", "DATA_DIR": t.TempDir()}, want: "sqlite:<pad>"},
+		{name: "ongeldige DSN heeft voorrang", env: map[string]string{"DB_DSN": "mariadb:db", "DATA_DIR": t.TempDir()}, want: "sqlite:<pad>"},
 		{name: "bestand blokkeert de map", env: map[string]string{"DATA_DIR": filepath.Join(file, "data")}, want: "Databasemap"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	selectKeySQL = `SELECT fingerprint FROM host_keys WHERE tenant_id = 'default' AND name = ?`
-	upsertKeySQL = `
+	selectKeyQuery = `SELECT fingerprint FROM host_keys WHERE tenant_id = 'default' AND name = ?`
+	upsertKeyQuery = `
 		INSERT INTO host_keys (tenant_id, name, fingerprint, created_at)
 		VALUES ('default', ?, ?, ?)
 		ON CONFLICT (tenant_id, name) DO UPDATE SET fingerprint = excluded.fingerprint`
@@ -32,7 +32,7 @@ func NewRepository(db *sql.DB, now func() time.Time) *Repository {
 
 // Get geeft de bewaarde vingerafdruk van een host; ok is false als er geen is.
 func (r *Repository) Get(ctx context.Context, name string) (fingerprint string, ok bool, err error) {
-	err = r.db.QueryRowContext(ctx, selectKeySQL, name).Scan(&fingerprint)
+	err = r.db.QueryRowContext(ctx, selectKeyQuery, name).Scan(&fingerprint)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -44,6 +44,6 @@ func (r *Repository) Get(ctx context.Context, name string) (fingerprint string, 
 
 // Save bewaart (of vervangt) de vingerafdruk van een host.
 func (r *Repository) Save(ctx context.Context, name, fingerprint string) error {
-	_, err := r.db.ExecContext(ctx, upsertKeySQL, name, fingerprint, r.now().UTC().Format(time.RFC3339Nano))
+	_, err := r.db.ExecContext(ctx, upsertKeyQuery, name, fingerprint, r.now().UTC().Format(time.RFC3339Nano))
 	return err
 }

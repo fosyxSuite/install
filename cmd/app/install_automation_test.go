@@ -15,7 +15,7 @@ import (
 // execIn is exec met een eigen stdin.
 func execIn(t *testing.T, env map[string]string, stdin io.Reader, args ...string) (int, string, string) {
 	t.Helper()
-	for _, key := range []string{"APP_LANG", "APP_ADAPTER", "APP_SCENARIO", "FOSYX_PVE_TOKEN", "DB_DSN", "DATA_DIR", "APP_DBM_TIMEOUT"} {
+	for _, key := range []string{"APP_LANG", "APP_ADAPTER", "APP_SCENARIO", "FOSYX_PVE_TOKEN", "DB_DSN", "DATA_DIR", "APP_COREDB_TIMEOUT"} {
 		t.Setenv(key, env[key])
 	}
 	for key, value := range env {

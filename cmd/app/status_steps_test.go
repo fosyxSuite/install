@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Rechtgezet: een installatie heeft vier stappen (create-container, start-container, database, core); bij een mislukte database-stap is core overgeslagen.
+// Rechtgezet: een installatie heeft vijf stappen (create-container, start-container, database, core, register-host); bij een mislukte database-stap zijn core en register-host overgeslagen.
 
 // stepText geeft de statustekst (eerste kolom na de naam, zonder tijd) van stapnaam name
 // in de uitvoer van `app status`.
@@ -155,6 +155,7 @@ func TestStatusShowsRollbackFailure(t *testing.T) {
 	}
 }
 
+// Rechtgezet: vijf stappen (register-host erbij) in plaats van vier.
 func TestStatusJSONHasStatusAndTimesPerStep(t *testing.T) {
 	path := writeInstallFile(t, "install.json", installJSON)
 	env, _ := installEnv(t)
@@ -164,10 +165,13 @@ func TestStatusJSONHasStatusAndTimesPerStep(t *testing.T) {
 		t.Fatalf("code %d, stderr %q", code, errs)
 	}
 	var got statusJSON
-	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Installaties) != 1 || len(got.Installaties[0].Stappen) != 4 {
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Installaties) != 1 || len(got.Installaties[0].Stappen) != 5 {
 		t.Fatalf("uitvoer %q, fout %v", out, err)
 	}
 	stappen := got.Installaties[0].Stappen
+	if stappen[4].Naam != "register-host" || stappen[4].Status != "skipped" {
+		t.Errorf("laatste stap: %+v", stappen[4])
+	}
 	for _, s := range stappen {
 		if s.Naam == "start-container" && (s.Status != "rolled_back" || s.StatusTekst != "teruggedraaid") {
 			t.Errorf("start-container: %+v", s)

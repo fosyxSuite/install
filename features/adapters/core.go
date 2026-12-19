@@ -45,11 +45,13 @@ func NewFakeCore(scenario string) (*FakeCore, error) {
 }
 
 // CoreScenarioFor vertaalt een scenarionaam naar een nep-Core-scenario;
-// alles wat onbekend is geeft "ok".
+// alles wat onbekend is geeft "ok". 'gezondheid-faalt' is een alias van 'health-faalt'.
 func CoreScenarioFor(name string) string {
 	switch name {
 	case CoreStartFails, CoreAdminFails, CoreHealthFails:
 		return name
+	case CoreHealthFailsAlias:
+		return CoreHealthFails
 	}
 	return CoreOK
 }

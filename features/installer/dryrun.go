@@ -3,7 +3,7 @@ package installer
 // BuildDryRun bouwt de lijst van altijd vijf stappen, zonder I/O en zonder iets te wijzigen.
 // Volgorde en nummers: 1 "Container aanmaken" (parameters host, opslag, bridge, ip, naam, domein;
 // ip is het IP uit de keuzes, of "dhcp" als DHCP aan staat; gateway alleen als gevuld),
-// 2 "YugabyteDB via FosyxDBM" (parameter wachtwoord="***" als Wachtwoord gevuld is),
+// 2 "PostgreSQL 16 voor Core" (parameter container="core-db", en wachtwoord="***" als Wachtwoord gevuld is),
 // 3 "Core starten" (parameter token="***" en sleutel="***" alleen als die gevuld zijn),
 // 4 "Eerste beheerder aanmaken" (parameter gebruikersnaam=Beheerder, wachtwoord="***" als gevuld; nooit de waarde),
 // 5 "Gezondheidscontrole". Elke stap heeft een Nederlandse Omschrijving (één zin) en een niet-nil Parameters-map.
@@ -26,7 +26,7 @@ func BuildDryRun(k DryRunKeuzes) []DryRunStap {
 		p1["gateway"] = k.Gateway
 	}
 
-	p2 := map[string]string{}
+	p2 := map[string]string{"container": "core-db"}
 	if k.Wachtwoord != "" {
 		p2["wachtwoord"] = "***"
 	}
@@ -57,8 +57,8 @@ func BuildDryRun(k DryRunKeuzes) []DryRunStap {
 		},
 		{
 			Nummer:       2,
-			Naam:         "YugabyteDB via FosyxDBM",
-			Omschrijving: "Installeert de YugabyteDB-database via FosyxDBM in de container.",
+			Naam:         "PostgreSQL 16 voor Core",
+			Omschrijving: "Maakt de container core-db aan en installeert daarin PostgreSQL 16 voor Core.",
 			Parameters:   p2,
 		},
 		{

@@ -12,7 +12,7 @@ import (
 // Vaste waarden van de container voor Fosyx Core (er zijn nog geen vlaggen voor).
 const (
 	installVMID         = 100
-	installTemplate     = "local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst"
+	installTemplate     = "local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst"
 	installCores        = 2
 	installMemoryMB     = 4096
 	installDiskGB       = 20

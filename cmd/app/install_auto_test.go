@@ -10,7 +10,8 @@ import (
 
 const autoInstallJSON = `{"host":"pve.lan","dhcp":true,"domain":"example.org","admin":{"username":"beheerder","password_ref":"env:FOSYX_ADMIN_PASSWORD"}}`
 
-const autoTmplFile = "debian-12-standard_12.7-1_amd64.tar.zst"
+// Rechtgezet: de story kiest automatisch het Debian 13-sjabloon; de test verwachtte nog Debian 12.
+const autoTmplFile = "debian-13-standard_13.0-1_amd64.tar.zst"
 
 func hostFile(node, storages, bridges, extra string) string {
 	return `{"node":"` + node + `","storages":` + storages + `,"bridges":` + bridges + extra + `}`
@@ -43,6 +44,9 @@ func TestAutoInstallChoosesAndShowsStepsInOrder(t *testing.T) {
 	if strings.Index(out, choice) > strings.Index(out, "- template downloaden") ||
 		strings.Index(out, "- template downloaden") > strings.Index(out, "- container aanmaken") {
 		t.Errorf("volgorde klopt niet:\n%s", out)
+	}
+	if strings.Index(out, "- gezondheidscontrole") > strings.Index(out, "- host registreren: aangemaakt") {
+		t.Errorf("host registreren hoort na de gezondheidscontrole:\n%s", out)
 	}
 	if strings.Contains(out, "::") || strings.Contains(strings.ToLower(out), "ipv6-adres") {
 		t.Errorf("IPv6 in uitvoer:\n%s", out)
@@ -140,6 +144,7 @@ func TestAutoInstallHealthFailureExitsOneAndRollsBack(t *testing.T) {
 }
 
 // Rechtgezet: de naam komt in het JSON-bestand zowel als sleutel als in de spec voor; er wordt nu het aantal containers geteld in plaats van de tekst.
+// Sinds de PostgreSQL-stap staan er twee containers: Core en core-db (geen tweede core-db bij de tweede run).
 func TestAutoInstallSecondRunReusesContainer(t *testing.T) {
 	env, dir, path := autoSetup(t, hostFile("pve", goodStorage, `[{"name":"vmbr0"}]`, ""))
 	if code, _, errs := exec(t, env, "--adapter", "fake", "install", "--config", path, "--yes"); code != 0 {
@@ -150,8 +155,10 @@ func TestAutoInstallSecondRunReusesContainer(t *testing.T) {
 		t.Fatalf("tweede run: %d %q\n%s", code, errs, out)
 	}
 	containers := hostContainers(t, dir)
-	if _, ok := containers["fosyx-core"]; len(containers) != 1 || !ok {
-		t.Errorf("meer dan één container: %+v", containers)
+	_, core := containers["fosyx-core"]
+	_, db := containers["core-db"]
+	if len(containers) != 2 || !core || !db {
+		t.Errorf("verwacht Core en core-db: %+v", containers)
 	}
 }
 
@@ -172,10 +179,11 @@ func TestAutoInstallJSONHasChoicesAndStepStatusWithoutPassword(t *testing.T) {
 			t.Errorf("%s = %v, want %v", key, doc[key], val)
 		}
 	}
-	if steps, _ := doc["stappen"].([]any); len(steps) != 7 {
+	if steps, _ := doc["stappen"].([]any); len(steps) != 8 {
 		t.Errorf("stappen: %v", doc["stappen"])
 	}
-	if strings.Contains(out, "pw-auto-geheim-3") || strings.Contains(strings.ToLower(out), "password") {
+	// Rechtgezet: het slotoverzicht heeft bewust het veld must_change_password en de tekst "wachtwoord admin"; verboden is een veld "password" of het ingevoerde wachtwoord.
+	if strings.Contains(out, "pw-auto-geheim-3") || strings.Contains(strings.ToLower(out), "\"password\"") {
 		t.Errorf("wachtwoord in JSON:\n%s", out)
 	}
 }

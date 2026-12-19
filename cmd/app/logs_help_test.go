@@ -10,12 +10,13 @@ import (
 	"fosyxinstaller/features/adapters"
 )
 
+// Rechtgezet: '-h' is nu gelijk aan '--help' en toont de automatiseringshulp (story); de volledige scenariolijst staat in 'help'.
 func TestGeneralHelpListsAllScenariosAndSecretExample(t *testing.T) {
 	env, _ := installEnv(t)
 	cases := []struct {
 		lang string
 		args []string
-	}{{"", []string{"help"}}, {"", []string{"-h"}}, {"en", []string{"help"}}}
+	}{{"", []string{"help"}}, {"en", []string{"help"}}}
 	for _, c := range cases {
 		e := map[string]string{"DATA_DIR": env["DATA_DIR"], "APP_LANG": c.lang}
 		code, out, _ := exec(t, e, c.args...)

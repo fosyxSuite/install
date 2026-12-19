@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"slices"
@@ -96,13 +97,17 @@ func checkInstallUsage(cmd command, tail []string, opts adapters.GlobalOptions, 
 
 // dispatchInstall kiest tussen wizard, offline, dry-run, de melding "nog niet beschikbaar" en de echte installatie.
 // Zonder invoer op een terminal start de wizard (zonder terminal: exitcode 2 met de vlaggenlijst).
-// --show-admin-password wordt hier uit de argumenten gehaald; na een geslaagde installatie
-// (nooit bij --json) volgt de regel over het beheerderswachtwoord op stdout.
+// Na een geslaagde installatie (nooit bij --json) volgt een verwijzing naar het versleutelde
+// beheerderswachtwoord; het wachtwoord zelf wordt nooit getoond.
+// Na een geslaagde installatie (exitcode 0, ná de laatste stap) volgt het slotoverzicht
+// (install_summary.go): als tekst op stdout, of bij --json als extra velden in het ene
+// JSON-document. Bij een fout of onderbreking komt er geen overzicht.
+// Draait de installer als root op de Proxmox-host (pveum aanwezig) zonder FOSYX_PVE_TOKEN,
+// --token-id en --address, dan maakt autoTokenFor een tijdelijk token dat na afloop wordt verwijderd.
 func dispatchInstall(cmd command, tail []string, opts adapters.GlobalOptions, stdin io.Reader, secret string, out output) int {
 	if offlineRequested(tail) {
 		return runOfflineInstall(cmd, tail, opts, stdin, secret, out)
 	}
-	tail, show := extractShowAdminPassword(tail)
 	if len(tail) == 0 && !opts.JSON && !installHasInput(tail) && wizardIsTerminal(stdin) {
 		return runWizard(command{name: "wizard"}, nil, opts, stdin, secret, out)
 	}
@@ -121,11 +126,30 @@ func dispatchInstall(cmd command, tail []string, opts adapters.GlobalOptions, st
 	}
 	args, cleanup, _ := strictConfigArgs(tail)
 	defer cleanup()
-	note := &adminPasswordNote{Show: show}
-	out.adminNote = note
-	code := runInstall(cmd, args, opts, stdin, secret, out)
-	if code != exitOK || opts.JSON {
+	args, secret, release, code := autoTokenFor(args, opts, secret, out)
+	defer release()
+	if code != exitOK {
 		return code
 	}
-	return out.text(formatAdminPasswordNote(*note))
+	note := &adminPasswordNote{}
+	out.adminNote = note
+	english := isEnglish(out.msg)
+	if opts.JSON {
+		var buf bytes.Buffer
+		realStdout := out.stdout
+		out.stdout = &buf
+		code := runInstallFn(cmd, args, opts, stdin, secret, out)
+		return finishInstallJSON(code, buf.Bytes(), realStdout, note, english)
+	}
+	code = runInstallFn(cmd, args, opts, stdin, secret, out)
+	if code != exitOK {
+		return code
+	}
+	if code := out.text(formatAdminPasswordNote(*note)); code != exitOK {
+		return code
+	}
+	if s, ok := coreSummary(note, english); ok {
+		return out.text(formatSummary(s, english))
+	}
+	return exitOK
 }

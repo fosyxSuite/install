@@ -71,7 +71,7 @@ type installRun struct {
 	// Automatische flow (zie install_auto.go).
 	auto        bool                  // de installer kiest zelf (nepadapter, config mist storage/bridge/name)
 	saveCfg     installConfig         // de configuratie zoals gegeven; die wordt bewaard
-	choice      *installer.AutoChoice // de gemaakte keuzes (nil buiten de automatische flow)
+	choice      *installer.AutoChoice // de gemaakte keuzes (bij een volledige config op de nepadapter alleen voor --json)
 	tmplPresent bool                  // het template staat al op de gekozen opslag
 	fresh       bool                  // verse run (of opnieuw beginnen): toon de keuzeregel
 }
@@ -81,9 +81,11 @@ type installRun struct {
 // "stappen" (kopie van steps, elke stap met status), "url" (alleen bij succes) en bij een
 // fout "fout" (code, stap, oorzaak, volgende_stap) en, als het terugdraaien mislukte, het
 // aparte veld "terugdraai_waarschuwing" (kop en acties). Daarnaast blijven de leesbare
-// teksten error en rollback_warning staan. Alles is al gemaskeerd. In de automatische
-// flow komen de gekozen waarden erbij: node, storage, bridge, vmid, name, template, ipv4,
-// ipv6 en "container-id" (gelijk aan vmid).
+// teksten error en rollback_warning staan. Alles is al gemaskeerd. Op de nepadapter
+// komen de gekozen waarden erbij: node, storage, bridge, vmid, name, template, ipv4,
+// ipv6, ip_mode en "container-id" (gelijk aan vmid). "host_registered" staat er als de stap
+// register-host bestaat (ook als false); "host_registration" alleen als de host
+// geregistreerd is. Het token staat er nooit in.
 type installReport struct {
 	installer.RunResult
 	*installer.AutoChoice
@@ -91,6 +93,8 @@ type installReport struct {
 	Status                 string                 `json:"status"`
 	Stappen                []installer.StepResult `json:"stappen"`
 	URL                    string                 `json:"url,omitempty"`
+	HostRegistered         *bool                  `json:"host_registered,omitempty"`
+	HostRegistration       *hostRegistration      `json:"host_registration,omitempty"`
 	Fout                   *failureReport         `json:"fout,omitempty"`
 	TerugdraaiWaarschuwing *rollbackReport        `json:"terugdraai_waarschuwing,omitempty"`
 	Error                  string                 `json:"error,omitempty"`
@@ -108,7 +112,8 @@ type installReport struct {
 // --address/--port wijzen de Proxmox-API aan. Bij de nepadapter valt het adres terug op het
 // host-veld uit de configuratie; bij de echte adapter is een expliciet --address verplicht.
 // Bij de nepadapter zijn storage, bridge en name in de configuratie optioneel: de
-// installer kiest ze dan zelf uit de nephost (zie install_auto.go).
+// installer kiest ze dan zelf uit de nephost (zie install_auto.go). Een opgegeven opslag
+// of bridge die op de nephost niet bestaat geeft exitcode 1 (zie install_given.go).
 func runInstall(cmd command, args []string, opts adapters.GlobalOptions, stdin io.Reader, secret string, out output) int {
 	a, code, ok := parseInstallArgs(cmd, args, out)
 	if !ok {
@@ -269,12 +274,14 @@ func openStateStore() (stateStore, error) {
 }
 
 // execute bouwt de adapters en stappen, ruimt bij --restart eerst op, en hervat.
-// In de automatische flow (r.auto) kiest hij eerst node, opslag, bridge, ID, naam en
+// Op de nepadapter controleert hij eerst dat de opgegeven opslag en bridge bestaan
+// (checkGiven). In de automatische flow (r.auto) kiest hij daarna node, opslag, bridge, ID, naam en
 // template uit de nephost (autoPrepare); lukt dat niet, dan exitcode 1 zonder dat er
 // iets is aangemaakt. Een fout in een stap draait dan altijd terug wat deze run maakte.
 // Staat in het scenario RollbackOnFailure, of mislukt de stap 'core', dan draait het na
 // een fout (niet bij een onderbreking) alles terug wat deze run maakte; mislukt dat, dan
-// volgt een aparte waarschuwing.
+// volgt een aparte waarschuwing. Een mislukte stap 'register-host' draait nooit terug
+// (zie rollbackWanted): Core blijft draaien.
 // Het logboek (logregels) krijgt per stap een startregel en na afloop de uitkomst.
 // Op de echte adapter loopt eerst prepareReal (controle vooraf: host, versie, bundel; een
 // fout geeft exitcode 1 zonder dat er iets op de host verandert).
@@ -297,6 +304,9 @@ func (r *installRun) execute(ctx context.Context, mode string) int {
 		if err := r.prepareReal(ctx, set.Proxmox); err != nil {
 			return r.out.failure(exitFailure, r.out.redact.Redact(err.Error()))
 		}
+	}
+	if err := r.checkGiven(ctx, set.Proxmox); err != nil {
+		return r.out.failure(exitFailure, r.out.redact.Redact(err.Error()))
 	}
 	if r.auto {
 		if err := r.autoPrepare(ctx, set.Proxmox); err != nil {
@@ -329,7 +339,7 @@ func (r *installRun) execute(ctx context.Context, mode string) int {
 		OnStart: installer.LogStarts(sink, saveRunning),
 		Now:     time.Now,
 	})
-	rollback := sc.RollbackOnFailure || res.FailedStep == installer.StepCore || r.auto
+	rollback := rollbackWanted(sc, res.FailedStep, r.auto)
 	if rollback && res.Err != nil && !res.Interrupted {
 		res, priors = rollBackFailedRun(ctx, steps, res, priors)
 	}
@@ -443,9 +453,10 @@ func installProblem(res installer.RunResult, spec adapters.LXCSpec, out output) 
 // (exitcode 130), en alleen als het terugdraaien mislukte, na een lege regel, een aparte
 // waarschuwing. In de automatische flow (auto != nil) staat bij een fout na de melding
 // per teruggedraaide stap een regel (rolledBackLines). Met --json gaat precies één
-// installReport naar stdout (status, stappen, steps, url, fout met code en volgende_stap,
-// terugdraai_waarschuwing, error, rollback_warning en bij auto de gekozen waarden) en
-// blijft stderr leeg, ook bij een fout of onderbreking; de exitcode is 0, 1 of 130.
+// installReport naar stdout (status, stappen, steps, url, host_registered,
+// host_registration, fout met code en
+// volgende_stap, terugdraai_waarschuwing, error, rollback_warning en bij auto de gekozen
+// waarden) en blijft stderr leeg, ook bij een fout of onderbreking; de exitcode is 0, 1 of 130.
 func reportInstall(res installer.RunResult, spec adapters.LXCSpec, url string, asJSON bool, out output, auto *installer.AutoChoice) int {
 	res = redactRunResult(res, out.redact.Redact)
 	problem, warning := installProblem(res, spec, out)
@@ -460,6 +471,10 @@ func reportInstall(res installer.RunResult, spec adapters.LXCSpec, url string, a
 			TerugdraaiWaarschuwing: redactRollbackReport(rollbackReportFor(res, spec.VMID, spec.Hostname, out.msg), out.redact.Redact),
 			Error:                  out.redact.Redact(problem),
 			RollbackWarning:        out.redact.Redact(warning),
+		}
+		if registered, present := installer.HostRegistered(res); present {
+			report.HostRegistered = &registered
+			report.HostRegistration = hostRegistrationFor(registered, out.msg)
 		}
 		if auto != nil {
 			report.ContainerID = auto.VMID

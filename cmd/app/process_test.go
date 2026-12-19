@@ -24,6 +24,7 @@ func goTool() string {
 	return filepath.Join(runtime.GOROOT(), "bin", name)
 }
 
+// Rechtgezet: de gevallen '-h' (nu gelijk aan --help: automatiseringshulp) en 'zonder argumenten' (start nu de wizard) zijn vervallen; de story veranderde dat gedrag bewust.
 func TestAppProcess(t *testing.T) {
 	name := "app"
 	if runtime.GOOS == "windows" {
@@ -49,8 +50,6 @@ func TestAppProcess(t *testing.T) {
 		exitCode int
 	}{
 		{name: "help", args: []string{"help"}, commands: "Commando's", examples: "Voorbeelden", example: "app version --json"},
-		{name: "-h", args: []string{"-h"}, commands: "Commando's", examples: "Voorbeelden", example: "app version --json"},
-		{name: "zonder argumenten", commands: "Commando's", examples: "Voorbeelden", example: "app version --json"},
 		{name: "Engelse help", lang: "en", args: []string{"help"}, commands: "Commands", examples: "Examples", example: "app version --json"},
 		{name: "Nederlandse terugval", lang: "fr", args: []string{"help"}, commands: "Commando's", examples: "Voorbeelden", example: "app version --json"},
 		{name: "version", args: []string{"version"}, stdout: "app version 0.1.0-dev\n"},

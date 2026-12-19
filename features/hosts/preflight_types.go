@@ -18,8 +18,8 @@ const (
 	PFInternet = "internet"
 )
 
-// Drempels voor Fosyx Core met YugabyteDB.
-// AANNAME: deze waarden zijn nog NIET geverifieerd tegen de echte eisen van Core/YugabyteDB.
+// Drempels voor Fosyx Core met PostgreSQL 16.
+// AANNAME: deze waarden zijn nog NIET geverifieerd tegen de echte eisen van Core.
 const (
 	MinCPUCores     = 2
 	MinMemoryMB     = 4096

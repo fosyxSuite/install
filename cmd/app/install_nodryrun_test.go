@@ -16,7 +16,7 @@ func TestInstallWithoutDryRunMissingFileSaysNotAvailable(t *testing.T) {
 	}
 }
 
-func TestInstallFlatFileRunsRealInstallWithFourSteps(t *testing.T) {
+func TestInstallFlatFileRunsRealInstallWithFiveSteps(t *testing.T) {
 	path := writeInstallFile(t, "install.json", flatInstallFile)
 	env, _ := installEnv(t)
 	code, out, errs := exec(t, env, "--adapter", "fake", "--json", "install", "--config", path, "--yes")
@@ -29,9 +29,10 @@ func TestInstallFlatFileRunsRealInstallWithFourSteps(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
-	// Vier stappen: create-container, start-container, database, core.
-	if len(res.Steps) != 4 || res.Steps[0].Name != "create-container" ||
-		res.Steps[1].Name != "start-container" || res.Steps[2].Name != "database" || res.Steps[3].Name != "core" {
+	// Vijf stappen: create-container, start-container, database, core, register-host.
+	if len(res.Steps) != 5 || res.Steps[0].Name != "create-container" ||
+		res.Steps[1].Name != "start-container" || res.Steps[2].Name != "database" || res.Steps[3].Name != "core" ||
+		res.Steps[4].Name != "register-host" {
 		t.Fatalf("stappen: %+v", res.Steps)
 	}
 	code, st, _ := exec(t, env, "status")
@@ -46,7 +47,7 @@ func TestInstallFlatFileRunsRealInstallWithFourSteps(t *testing.T) {
 func TestInstallFlatFileDBMNeverReadyRollsBack(t *testing.T) {
 	path := writeInstallFile(t, "install.json", flatInstallFile)
 	env, _ := installEnv(t)
-	env["APP_DBM_TIMEOUT"] = "50ms"
+	env["APP_COREDB_TIMEOUT"] = "50ms"
 	code, out, errs := exec(t, env, "--adapter", "fake", "--scenario", "dbm-nooit-klaar", "install", "--config", path, "--yes")
 	if code != 1 {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errs)

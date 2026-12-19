@@ -3,6 +3,8 @@ package cli
 import (
 	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -76,14 +78,22 @@ func TestOutsideInvalidAnswerAsksAgain(t *testing.T) {
 	}
 }
 
-func TestOutsideNoContinuesWizardWithoutInstructions(t *testing.T) {
+// Hersteld: na no buiten Proxmox volgt nu het SSH-pad (geen Debian 13 -> verbinden met een Debian 13-host) in plaats van de oude wizard.
+func TestOutsideNoContinuesWithRemotePathWithoutInstructions(t *testing.T) {
 	outsideEnv(t, false, true)
-	code, stdout, stderr := trustRun(strings.NewReader("no\n"+wizardDefaultsInput+"\nnee\n"), "--adapter", "fake", "wizard")
-	if code != 0 || strings.Contains(stdout, "ssh root@") || strings.Contains(stdout, "chmod +x") {
-		t.Fatalf("code %d stdout %q stderr %q", code, stdout, stderr)
+	p := filepath.Join(t.TempDir(), "os-release")
+	if err := os.WriteFile(p, []byte("ID=ubuntu\nVERSION_ID=\"24.04\"\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(stdout, "wizard") && !strings.Contains(stdout, "Wizard") {
-		t.Fatalf("wizard niet gestart: %q", stdout)
+	old := osReleasePath
+	osReleasePath = p
+	t.Cleanup(func() { osReleasePath = old })
+	code, stdout, _ := trustRun(strings.NewReader("no\n"), "--adapter", "fake", "wizard")
+	if code != 2 || strings.Contains(stdout, "ssh root@") || strings.Contains(stdout, "chmod +x") {
+		t.Fatalf("code %d stdout %q", code, stdout)
+	}
+	if !strings.Contains(stdout, "Debian 13") || !strings.Contains(stdout, remoteAskConn) {
+		t.Fatalf("SSH-pad niet gestart: %q", stdout)
 	}
 }
 

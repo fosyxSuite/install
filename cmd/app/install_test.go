@@ -239,7 +239,7 @@ func TestRollbackWarningHasNoSecrets(t *testing.T) {
 	}
 }
 
-// Rechtgezet: een installatie heeft vier stappen; core is bij een mislukte database-stap overgeslagen (skipped). Het ingebouwde scenario database-faalt draait de geslaagde stappen succesvol terug.
+// Een installatie heeft vijf stappen; core en register-host zijn bij een mislukte database-stap overgeslagen (skipped). Het ingebouwde scenario database-faalt draait de geslaagde stappen succesvol terug.
 // Met --json staat alles in het ene document op stdout; stderr blijft leeg.
 func TestInstallJSONReportsFailureOnStdoutAndStderrIsEmpty(t *testing.T) {
 	path := writeInstallFile(t, "install.json", installJSON)
@@ -261,10 +261,11 @@ func TestInstallJSONReportsFailureOnStdoutAndStderrIsEmpty(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("stdout is geen JSON: %v\n%s", err, out)
 	}
-	if res.FailedStep != "database" || !res.RolledBack || len(res.Steps) != 4 {
+	if res.FailedStep != "database" || !res.RolledBack || len(res.Steps) != 5 {
 		t.Fatalf("resultaat = %+v", res)
 	}
-	if res.Steps[0].Status != "rolled_back" || res.Steps[1].Status != "rolled_back" || res.Steps[2].Status != "failed" || res.Steps[3].Status != "skipped" {
+	if res.Steps[0].Status != "rolled_back" || res.Steps[1].Status != "rolled_back" || res.Steps[2].Status != "failed" ||
+		res.Steps[3].Status != "skipped" || res.Steps[4].Status != "skipped" {
 		t.Errorf("stappen = %+v", res.Steps)
 	}
 	if !strings.Contains(res.Error, "database kon niet worden ingericht") || res.RollbackWarning != "" {
@@ -292,10 +293,11 @@ func TestInstallJSONReportsErrorAndRollbackWarningAsSeparateFields(t *testing.T)
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("stdout is geen JSON: %v\n%s", err, out)
 	}
-	if res.FailedStep != "database" || !res.RolledBack || len(res.Steps) != 4 {
+	if res.FailedStep != "database" || !res.RolledBack || len(res.Steps) != 5 {
 		t.Fatalf("resultaat = %+v", res)
 	}
-	if res.Steps[0].Status != "rollback_failed" || res.Steps[1].Status != "rolled_back" || res.Steps[2].Status != "failed" || res.Steps[3].Status != "skipped" {
+	if res.Steps[0].Status != "rollback_failed" || res.Steps[1].Status != "rolled_back" || res.Steps[2].Status != "failed" ||
+		res.Steps[3].Status != "skipped" || res.Steps[4].Status != "skipped" {
 		t.Errorf("stappen = %+v", res.Steps)
 	}
 	if !strings.Contains(res.Error, "database kon niet worden ingericht") || strings.Contains(res.Error, "Waarschuwing") {

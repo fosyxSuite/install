@@ -27,6 +27,20 @@ func RunWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, vers
 	return run(args, stdin, stdout, stderr, version)
 }
 
+// fullCommandTable is de volledige commandotabel.
+func fullCommandTable() []command {
+	table := append(withHostCheckExamples(commands()), wizardCommands()...)
+	table = append(table, licensesCommands()...)
+	table = append(table, licenseCommands()...)
+	table = append(table, proxmoxCommands()...)
+	table = append(table, updateCommands()...)
+	return append(table, bundleCommands()...)
+}
+
+func globalDefaults() adapters.GlobalOptions { return adapters.GlobalOptions{} }
+
+func envTokenName() string { return adapters.EnvToken }
+
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer, version string) int {
 	lang := pickLanguage(os.Getenv("APP_LANG"))
 	msg := translations(lang)
@@ -38,19 +52,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 	maps.Copy(msg, bundleMessages(lang))
 	secret := os.Getenv(adapters.EnvToken)
 	out := output{stdout: stdout, stderr: stderr, msg: msg, redact: platform.NewRedactor(secret)}
+	if code, handled := routeAutomation(args, stdin, out); handled {
+		return code
+	}
 	opts, rest, err := adapters.SplitGlobalArgs(args)
 	if err != nil {
 		return out.adapterError(err)
 	}
 
-	table := append(withHostCheckExamples(commands()), wizardCommands()...)
-	table = append(table, licensesCommands()...)
-	table = append(table, licenseCommands()...)
-	table = append(table, proxmoxCommands()...)
-	table = append(table, updateCommands()...)
-	table = append(table, bundleCommands()...)
+	table := fullCommandTable()
 	if len(rest) == 0 {
-		return out.text(helpText(table, msg))
+		return runWizard(command{name: "wizard"}, nil, opts, stdin, secret, out)
 	}
 	cmd, tail, found := findCommand(table, rest)
 	if !found {
@@ -58,6 +70,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 	}
 	if len(tail) == 1 && isHelp(tail[0]) {
 		return out.text(commandHelp(cmd, msg))
+	}
+	if cmd.name == "install" || cmd.name == "wizard" {
+		if f, ok := removedFlag(tail); ok {
+			return out.failure(exitUsage, "onbekende optie: "+f)
+		}
 	}
 	switch cmd.name {
 	case "wizard":
@@ -77,6 +94,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 	case "bundle verify":
 		return runBundleVerify(cmd, tail, opts, out)
 	case "proxmox install":
+		if headless, resume := headlessFlags(tail); headless || resume {
+			return headlessRun(out)
+		}
 		return runProxmoxInstall(cmd, tail, opts, out)
 	case "config validate", "config show":
 		return runConfig(cmd, tail, stdin, opts.JSON, out)

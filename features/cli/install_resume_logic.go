@@ -68,6 +68,12 @@ func stepStatusText(step installer.StepResult, msg messages) string {
 			return text
 		}
 	}
+	// Hersteld: bij status already_done heeft een eigen tekst in msg["stepSkipped."+naam] voorrang.
+	if step.Status == installer.StatusAlreadyDone {
+		if text, ok := msg["stepSkipped."+step.Name]; ok {
+			return text
+		}
+	}
 	if status, ok := msg["stepStatus."+step.Status]; ok {
 		return status
 	}

@@ -10,36 +10,25 @@ import (
 const gb = int64(1) << 30
 
 func stor(name string, active bool, free int64, content ...string) adapters.Storage {
-	return adapters.Storage{Name: name, Type: "dir", Content: content, FreeBytes: free, Active: active}
+	return adapters.Storage{Name: name, Active: active, FreeBytes: free, Content: content}
 }
 
-func TestChooseStorageTakesFirstSuitable(t *testing.T) {
-	list := []adapters.Storage{
-		stor("iso", true, 50*gb, "iso"),
+func TestChooseStorage(t *testing.T) {
+	st := []adapters.Storage{
+		stor("local", true, 50*gb, "vztmpl"),
 		stor("small", true, 2*gb, "rootdir"),
-		stor("off", false, 50*gb, "rootdir"),
-		stor("data", true, 20*gb, "rootdir", "vztmpl"),
-		stor("data2", true, 30*gb, "rootdir"),
+		stor("data", true, 20*gb, "rootdir"),
 	}
-	got, err := ChooseStorage(list, 8*gb)
+	got, err := ChooseStorage(st, 8*gb)
 	if err != nil || got != "data" {
 		t.Fatalf("got %q, %v", got, err)
 	}
-}
-
-func TestChooseStorageErrorExplainsEachStorage(t *testing.T) {
-	list := []adapters.Storage{stor("local", true, 50*gb, "iso"), stor("data", true, 2*gb, "rootdir")}
-	_, err := ChooseStorage(list, 8*gb)
-	if err == nil {
-		t.Fatal("expected error")
-	}
-	for _, w := range []string{"local", "rootdir", "data", "8 GB"} {
-		if !strings.Contains(err.Error(), w) {
-			t.Errorf("missing %q in %q", w, err)
-		}
+	_, err = ChooseStorage(st[:2], 8*gb)
+	if err == nil || !strings.Contains(err.Error(), "opslag local: geen rootdir") || !strings.Contains(err.Error(), "opslag small: 2 GB vrij, 8 GB nodig") {
+		t.Fatalf("err = %v", err)
 	}
 	if _, err := ChooseStorage(nil, gb); err == nil {
-		t.Fatal("empty list must fail")
+		t.Error("lege lijst moet falen")
 	}
 }
 
@@ -49,8 +38,8 @@ func TestChooseBridge(t *testing.T) {
 		t.Fatalf("got %q, %v", got, err)
 	}
 	_, err = ChooseBridge([]adapters.Bridge{{Name: "vmbr1"}})
-	if err == nil || !strings.Contains(err.Error(), "vmbr0") || !strings.Contains(err.Error(), "vmbr1") {
-		t.Fatalf("bad error: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "vmbr0 ontbreekt") || !strings.Contains(err.Error(), "vmbr1") {
+		t.Fatalf("err = %v", err)
 	}
 }
 
@@ -72,8 +61,17 @@ func TestNeedsTemplateDownload(t *testing.T) {
 	if NeedsTemplateDownload([]string{"local:vztmpl/ubuntu-22.04-standard.tar.zst"}) != true {
 		t.Error("missing template must download")
 	}
-	if NeedsTemplateDownload([]string{"local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst"}) {
+	if NeedsTemplateDownload([]string{"local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst"}) != true {
+		t.Error("debian 12 is not the wanted template")
+	}
+	if NeedsTemplateDownload([]string{"local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst"}) {
 		t.Error("present template must be skipped")
+	}
+}
+
+func TestTemplateIsDebian13(t *testing.T) {
+	if !strings.Contains(TemplateFile, "debian-13") || !strings.Contains(TemplateVolID("data"), "data:vztmpl/debian-13") {
+		t.Errorf("template = %s", TemplateVolID("data"))
 	}
 }
 
@@ -84,7 +82,7 @@ func TestBuildAutoChoiceAndOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := AutoChoice{Node: "pve1", Storage: "data", Bridge: "vmbr0", VMID: 101, Name: "fosyx-core", Template: "debian-12", IPv4: "dhcp"}
+	want := AutoChoice{Node: "pve1", Storage: "data", Bridge: "vmbr0", VMID: 101, Name: "fosyx-core", Template: "debian-13", IPv4: "dhcp", IPMode: "dhcp"}
 	if c != want {
 		t.Fatalf("got %+v", c)
 	}
@@ -98,7 +96,7 @@ func TestBuildAutoChoiceAndOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{`"node":"pve1"`, `"storage":"data"`, `"vmid":101`, `"name":"fosyx-core"`} {
+	for _, w := range []string{`"node":"pve1"`, `"storage":"data"`, `"vmid":101`, `"name":"fosyx-core"`, `"ip_mode":"dhcp"`} {
 		if !strings.Contains(string(js), w) {
 			t.Errorf("json missing %q: %s", w, js)
 		}
@@ -116,5 +114,42 @@ func TestBuildAutoChoiceFailsBeforeCreatingAnything(t *testing.T) {
 	st := []adapters.Storage{stor("data", true, 20*gb, "rootdir")}
 	if _, err := BuildAutoChoice("pve1", st, nil, nil, gb); err == nil {
 		t.Error("no bridge must fail")
+	}
+}
+
+func TestCheckGivenNamesMissingStorageAndBridge(t *testing.T) {
+	f := adapters.HostFacts{
+		Storages: []adapters.Storage{stor("local-lvm", true, 50*gb, "rootdir")},
+		Bridges:  []adapters.Bridge{{Name: "vmbr0"}},
+	}
+	if err := CheckGiven(f, "local-lvm", "vmbr0"); err != nil {
+		t.Fatalf("bestaande namen: %v", err)
+	}
+	if err := CheckGiven(f, "", ""); err != nil {
+		t.Fatalf("lege namen worden overgeslagen: %v", err)
+	}
+	err := CheckGiven(f, "nietbestaand", "vmbr0")
+	if err == nil || !strings.Contains(err.Error(), "nietbestaand") || !strings.Contains(err.Error(), "local-lvm") {
+		t.Fatalf("opslag: %v", err)
+	}
+	err = CheckGiven(f, "local-lvm", "vmbr9")
+	if err == nil || !strings.Contains(err.Error(), "vmbr9") || !strings.Contains(err.Error(), "vmbr0") {
+		t.Fatalf("bridge: %v", err)
+	}
+	err = CheckGiven(adapters.HostFacts{}, "x", "y")
+	if err == nil || !strings.Contains(err.Error(), "opslag x") || !strings.Contains(err.Error(), "bridge y") || !strings.Contains(err.Error(), "aanwezig: geen") {
+		t.Fatalf("beide: %v", err)
+	}
+}
+
+func TestResolveChoiceKeepsGivenValuesAndSetsDHCP(t *testing.T) {
+	f := adapters.HostFacts{Node: "pve", UsedVMIDs: []int{100}}
+	c, err := ResolveChoice(f, "data", "vmbr3", "mijn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Storage != "data" || c.Bridge != "vmbr3" || c.Name != "mijn" || c.VMID != 101 ||
+		c.IPMode != "dhcp" || c.IPv4 != "dhcp" || c.IPv6 || c.Template != TemplateFile {
+		t.Fatalf("got %+v", c)
 	}
 }

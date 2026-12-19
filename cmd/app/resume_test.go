@@ -8,7 +8,8 @@ import (
 	"testing"
 )
 
-// Rechtgezet: een installatie heeft vier stappen (create-container, start-container, database, core); verwachtingen over aantallen "uitgevoerd" (3) en JSON-stappen (4) zijn daarop gezet.
+// Een installatie heeft vijf stappen (create-container, start-container, database, core, register-host); verwachtingen over aantallen "uitgevoerd" (3) en JSON-stappen (5) zijn daarop gezet.
+// Bij een tweede run of --restart staat de host al in Core: 'host registreren: overgeslagen' hoort dan.
 // Containers staan op naam onder "containers" in fake-host.json (helpers: install_named_container_test.go).
 // Een eerste installatie vraagt --yes (of een terminal); hervatten zonder --config niet.
 
@@ -58,7 +59,7 @@ func TestInstallOnFinishedInstallationReportsHealthyWithURL(t *testing.T) {
 	var res struct {
 		Steps []struct{ Status string } `json:"steps"`
 	}
-	if code != 0 || json.Unmarshal([]byte(out), &res) != nil || len(res.Steps) != 4 {
+	if code != 0 || json.Unmarshal([]byte(out), &res) != nil || len(res.Steps) != 5 {
 		t.Fatalf("json: code %d, uitvoer %q", code, out)
 	}
 	for _, s := range res.Steps {
@@ -130,9 +131,11 @@ func TestInstallRestartStartsOverAfterConfirmation(t *testing.T) {
 	if code != 0 || errs != "" {
 		t.Fatalf("restart: code %d, stderr %q", code, errs)
 	}
-	if strings.Contains(out, "overgeslagen") || strings.Count(out, "container aanmaken: aangemaakt") != 1 ||
+	// De host staat al in Core: alleen 'host registreren' mag overgeslagen zijn.
+	if strings.Count(out, "overgeslagen") != 1 || !strings.Contains(out, "host registreren: overgeslagen") ||
+		strings.Count(out, "container aanmaken: aangemaakt") != 1 ||
 		strings.Count(out, "uitgevoerd") != 3 || !strings.Contains(out, "container fosyx.") {
-		t.Errorf("alle stappen horen opnieuw te draaien (1 aangemaakt, 3 uitgevoerd):\n%s", out)
+		t.Errorf("alle stappen horen opnieuw te draaien (1 aangemaakt, 3 uitgevoerd, registratie overgeslagen):\n%s", out)
 	}
 	if got := hostContainers(t, dir)["fosyx"]; got.Status != "running" {
 		t.Errorf("containers = %+v", hostContainers(t, dir))

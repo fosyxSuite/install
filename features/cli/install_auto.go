@@ -62,7 +62,7 @@ func (r *installRun) applyChoice(c installer.AutoChoice) {
 	r.choice = &c
 }
 
-// hasTemplate is waar als het Debian 12-template op opslag storage staat.
+// hasTemplate is waar als het Debian 13-template op opslag storage staat.
 func hasTemplate(have []string, storage string) bool {
 	var onStorage []string
 	for _, v := range have {
@@ -113,8 +113,12 @@ func setAutoMessages(msg messages, c installer.AutoChoice, present, announce boo
 }
 
 // rolledBackLines geeft per teruggedraaide stap een regel ("\nteruggedraaid: <label>"),
-// in omgekeerde volgorde van uitvoering.
+// in omgekeerde volgorde van uitvoering. Zonder msg["rolledBackPrefix"] (geen
+// automatische flow) geeft hij niets.
 func rolledBackLines(res installer.RunResult, msg messages) string {
+	if msg["rolledBackPrefix"] == "" {
+		return ""
+	}
 	var b strings.Builder
 	for i := len(res.Steps) - 1; i >= 0; i-- {
 		s := res.Steps[i]
